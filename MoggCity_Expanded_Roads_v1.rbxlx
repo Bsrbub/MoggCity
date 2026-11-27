@@ -5004,46 +5004,9 @@ local function roadSegment(name, ax, az, bx, bz, width, roadType)
 	local roadColor = isPromenade and C.Concrete or C.Asphalt
 	local roadMaterial = isPromenade and Enum.Material.Concrete or Enum.Material.Asphalt
 
-	makePart(roadsFolder, name, Vector3.new(width, 0.26, length + 1.5),
+	makePart(roadsFolder, name, Vector3.new(width, 0.26, length + 0.12),
 		cf, roadColor, roadMaterial)
 
-	-- Sidewalks and curbs on urban streets.
-	if not isPromenade and width >= 24 then
-		-- The first/last diagonal approach joins the original 44-stud
-		-- boulevard, whose sidewalks already exist. Do not lay a second
-		-- sidewalk strip over that boulevard.
-		local joinsOriginalBoulevard =
-			(name == "WestMainRoad" and ax == -145)
-			or (name == "EastMainRoad" and ax == 145)
-		-- Every road segment used to extend its sidewalk beyond both
-		-- endpoints. At bends and junctions those extensions overlapped.
-		-- Keep a clear 5-stud setback at both ends so connected sidewalk
-		-- segments terminate cleanly instead of stacking on top of each other.
-		local sidewalkEndSetback = 5
-		local sidewalkLength = math.max(1, length - sidewalkEndSetback * 2)
-		local curbLength = sidewalkLength
-
-		if not joinsOriginalBoulevard then
-		for sideIndex = -1, 1, 2 do
-			-- The curb is 0.7 studs wide. Move the sidewalk outward by
-			-- that full amount so it touches the curb instead of sitting
-			-- on top of it or extending into the asphalt.
-			local offset = side * (sideIndex * (width * 0.5 + 3.9))
-			local sidewalkPos = Vector3.new(midpoint.X, 0.22, midpoint.Z) + offset
-			makePart(roadsFolder, name .. "_Sidewalk",
-				Vector3.new(6.4, 0.42, sidewalkLength),
-				CFrame.lookAt(sidewalkPos, sidewalkPos + direction),
-				C.Concrete, Enum.Material.Concrete)
-
-			local curbPos = Vector3.new(midpoint.X, 0.18, midpoint.Z)
-				+ side * (sideIndex * (width * 0.5 + 0.35))
-			makePart(roadsFolder, name .. "_Curb",
-				Vector3.new(0.7, 0.32, curbLength),
-				CFrame.lookAt(curbPos, curbPos + direction),
-				C.Curb, Enum.Material.Concrete)
-		end
-		end
-	end
 
 	-- Double yellow center line and broken white lane guides.
 	if not isPromenade and width >= 24 then
@@ -5069,11 +5032,37 @@ local function roadSegment(name, ax, az, bx, bz, width, roadType)
 	end
 end
 
+-- Smooth each bend into a short arc so road rectangles do not leave
+-- triangular gaps or create oversized overlaps at corners.
 local function route(name, points, width, roadType)
-	for i = 1, #points - 1 do
-		local a = points[i]
-		local b = points[i + 1]
-		roadSegment(name, a[1], a[2], b[1], b[2], width, roadType)
+	if #points < 2 then return end
+	local smoothPoints = {Vector2.new(points[1][1], points[1][2])}
+	for i = 2, #points - 1 do
+		local previous = Vector2.new(points[i - 1][1], points[i - 1][2])
+		local corner = Vector2.new(points[i][1], points[i][2])
+		local following = Vector2.new(points[i + 1][1], points[i + 1][2])
+		local incomingVector, outgoingVector = corner - previous, following - corner
+		local incomingLength, outgoingLength = incomingVector.Magnitude, outgoingVector.Magnitude
+		if incomingLength > 0.1 and outgoingLength > 0.1 then
+			local incoming, outgoing = incomingVector.Unit, outgoingVector.Unit
+			local turnAngle = math.acos(math.clamp(incoming:Dot(outgoing), -1, 1))
+			if turnAngle > math.rad(8) and turnAngle < math.rad(172) then
+				local cut = math.min(width * 0.7, incomingLength * 0.3, outgoingLength * 0.3)
+				local entry, exitPoint = corner - incoming * cut, corner + outgoing * cut
+				table.insert(smoothPoints, entry)
+				for step = 1, 8 do
+					local t, u = step / 8, 1 - step / 8
+					table.insert(smoothPoints, entry * (u * u) + corner * (2 * u * t) + exitPoint * (t * t))
+				end
+			else
+				table.insert(smoothPoints, corner)
+			end
+		end
+	end
+	table.insert(smoothPoints, Vector2.new(points[#points][1], points[#points][2]))
+	for i = 1, #smoothPoints - 1 do
+		local a, b = smoothPoints[i], smoothPoints[i + 1]
+		roadSegment(name, a.X, a.Y, b.X, b.Y, width, roadType)
 	end
 end
 
@@ -5155,38 +5144,7 @@ route("WaterfrontPromenade", {
 	{-320, -270}, {-180, -280}, {-20, -278}, {150, -280}, {320, -270}
 }, 18, "Promenade")
 
---==================================================
--- INTERSECTION PADS
---==================================================
-
-local intersections = {
-	-- Pads match the width of the roads meeting there. Oversized square
-	-- pads used to spread under the sidewalks and looked like pavement
-	-- was covering the pedestrian areas.
-	{name = "IndustrialJunction", x = -285, z = -95, size = 38},
-	{name = "DowntownJunction", x = 290, z = -90, size = 38},
-	{name = "ShoppingJunction", x = -290, z = 130, size = 24},
-	{name = "SuburbsRoundabout", x = 300, z = 125, size = 24},
-	{name = "EliteJunction", x = 145, z = 145, size = 24},
-	{name = "HarborJunction", x = -190, z = -205, size = 38},
-}
-
-for _, junction in ipairs(intersections) do
-	makePart(roadsFolder, junction.name,
-		Vector3.new(junction.size, 0.28, junction.size),
-		CFrame.new(junction.x, 0.13, junction.z),
-		C.Asphalt, Enum.Material.Asphalt)
-end
-
--- The old boulevard is 300 x 44 studs, so its physical ends are at
--- X = -150 and X = +150 (not +/-160). These short asphalt connectors
--- overlap the old road by 5 studs and close the triangular grass gaps.
-for _, x in ipairs({-145, 145}) do
-	makePart(roadsFolder, x < 0 and "WestCoreRoadConnector" or "EastCoreRoadConnector",
-		Vector3.new(50, 0.28, 44),
-		CFrame.new(x, 0.14, 0),
-		C.Asphalt, Enum.Material.Asphalt)
-end
+-- Junctions are formed by smoothly joined road surfaces.
 
 --==================================================
 -- WATERFRONT / HARBOR
