@@ -5226,6 +5226,126 @@ districtSign("SUBURBS", 340, 250, Color3.fromRGB(83, 119, 77))
 districtSign("ELITE DISTRICT", -80, 285, Color3.fromRGB(132, 105, 150))
 districtSign("WATERFRONT", 0, -255, Color3.fromRGB(44, 125, 135))
 
+
+--==================================================
+-- PHASE 03: PLOT PLANNER
+-- Visible reserved lots for future landmarks and buildings.
+-- These are planning markers only; no buildings are generated here.
+--==================================================
+
+local plotsFolder = Instance.new("Folder")
+plotsFolder.Name = "BuildingPlots"
+plotsFolder.Parent = expansion
+
+local plotColors = {
+	Industrial = Color3.fromRGB(177, 91, 52),
+	Downtown = Color3.fromRGB(65, 112, 151),
+	Shopping = Color3.fromRGB(190, 139, 57),
+	Suburbs = Color3.fromRGB(91, 133, 87),
+	Elite = Color3.fromRGB(145, 111, 163),
+	Waterfront = Color3.fromRGB(54, 145, 151),
+}
+
+local function makePlot(name, district, x, z, width, depth, purpose)
+	local model = Instance.new("Model")
+	model.Name = district .. "_" .. name:gsub("%s+", "")
+	model:SetAttribute("District", district)
+	model:SetAttribute("Purpose", purpose)
+	model:SetAttribute("CenterX", x)
+	model:SetAttribute("CenterZ", z)
+	model:SetAttribute("Width", width)
+	model:SetAttribute("Depth", depth)
+	model.Parent = plotsFolder
+
+	local color = plotColors[district] or C.White
+	local y = 0.18
+	local thickness = 0.55
+	local height = 1.15
+	local function boundary(partName, size, cf)
+		local p = makePart(model, partName, size, cf, color, Enum.Material.Metal)
+		p.Transparency = 0.12
+		p.CanCollide = false
+		p.CastShadow = false
+		return p
+	end
+
+	boundary("NorthBoundary", Vector3.new(width, thickness, 0.65),
+		CFrame.new(x, y, z - depth / 2))
+	boundary("SouthBoundary", Vector3.new(width, thickness, 0.65),
+		CFrame.new(x, y, z + depth / 2))
+	boundary("WestBoundary", Vector3.new(0.65, thickness, depth),
+		CFrame.new(x - width / 2, y, z))
+	boundary("EastBoundary", Vector3.new(0.65, thickness, depth),
+		CFrame.new(x + width / 2, y, z))
+
+	for _, sx in ipairs({-1, 1}) do
+		for _, sz in ipairs({-1, 1}) do
+			local post = makePart(model, "CornerMarker",
+				Vector3.new(1.3, height, 1.3),
+				CFrame.new(x + sx * (width / 2), height / 2, z + sz * (depth / 2)),
+				color, Enum.Material.Metal)
+			post.CanCollide = false
+		end
+	end
+
+	local sign = makePart(model, "PlotSign",
+		Vector3.new(math.min(width - 8, 24), 0.35, 4),
+		CFrame.new(x, 1.45, z), Color3.fromRGB(29, 32, 38), Enum.Material.Metal)
+	sign.CanCollide = false
+
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = "PlotLabel"
+	gui.Face = Enum.NormalId.Top
+	gui.CanvasSize = Vector2.new(600, 110)
+	gui.LightInfluence = 0
+	gui.Parent = sign
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Text = name:upper() .. "  |  " .. purpose:upper()
+	label.TextColor3 = Color3.fromRGB(245, 242, 230)
+	label.TextScaled = true
+	label.Font = Enum.Font.GothamBold
+	label.Parent = gui
+end
+
+-- INDUSTRIAL: factory, storage, scrapyard and workshop reservations.
+makePlot("Factory Site", "Industrial", -225, -145, 76, 62, "Landmark / Factory")
+makePlot("Warehouse A", "Industrial", -320, -145, 48, 52, "Warehouse")
+makePlot("Scrapyard", "Industrial", -225, -195, 72, 30, "Gameplay / Scrap")
+makePlot("Auto Workshop", "Industrial", -320, -75, 48, 42, "Workshop")
+
+-- DOWNTOWN: landmark tower, bank, parking and commercial blocks.
+makePlot("MOGG Tower", "Downtown", 225, -145, 62, 70, "Major Landmark")
+makePlot("Old Bank", "Downtown", 310, -145, 48, 58, "Landmark / Interior")
+makePlot("Parking Structure", "Downtown", 225, -78, 62, 34, "Parking")
+makePlot("Office Block", "Downtown", 310, -78, 48, 34, "Office Buildings")
+
+-- SHOPPING: mall anchor and smaller retail / market parcels.
+makePlot("Mega Mall", "Shopping", -220, 155, 78, 66, "Major Landmark")
+makePlot("Fashion District", "Shopping", -315, 190, 48, 44, "Retail")
+makePlot("Street Market", "Shopping", -315, 90, 48, 42, "Market")
+makePlot("Electronics Store", "Shopping", -220, 90, 62, 38, "Retail")
+
+-- SUBURBS: apartment block, houses, basketball and local retail.
+makePlot("Apartment Complex", "Suburbs", 225, 175, 62, 54, "Residential")
+makePlot("Residential Block A", "Suburbs", 315, 185, 48, 48, "Houses")
+makePlot("Basketball Court", "Suburbs", 225, 95, 54, 34, "Activity")
+makePlot("Local Shopping", "Suburbs", 315, 95, 48, 34, "Retail")
+
+-- ELITE: clinic, gym, villas and private training grounds.
+makePlot("Jawline Clinic", "Elite", -48, 225, 62, 48, "Major Landmark")
+makePlot("Iron Temple Gym", "Elite", 125, 225, 48, 48, "Major Landmark")
+makePlot("Elite Villas", "Elite", -48, 175, 62, 30, "Residential")
+makePlot("Private Training", "Elite", 125, 175, 48, 30, "Activity")
+
+-- WATERFRONT: marina services, hotel, market and restaurant parcels.
+makePlot("Waterfront Hotel", "Waterfront", -245, -245, 62, 38, "Landmark / Hotel")
+makePlot("Fish Market", "Waterfront", -155, -245, 48, 38, "Market")
+makePlot("Marina Restaurant", "Waterfront", 155, -245, 54, 38, "Restaurant")
+makePlot("Marina Services", "Waterfront", 245, -245, 62, 38, "Marina")
+
 --==================================================
 -- FINISHED
 --==================================================
