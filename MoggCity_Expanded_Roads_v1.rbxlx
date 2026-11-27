@@ -5228,9 +5228,9 @@ districtSign("WATERFRONT", 0, -255, Color3.fromRGB(44, 125, 135))
 
 
 --==================================================
--- PHASE 03: PLOT PLANNER
--- Visible reserved lots for future landmarks and buildings.
--- These are planning markers only; no buildings are generated here.
+-- PHASE 03: PLOT PLANNER 1.1
+-- Corrected lot positions and readable floating labels.
+-- Lots are deliberately smaller and kept clear of the road corridors.
 --==================================================
 
 local plotsFolder = Instance.new("Folder")
@@ -5258,93 +5258,122 @@ local function makePlot(name, district, x, z, width, depth, purpose)
 	model.Parent = plotsFolder
 
 	local color = plotColors[district] or C.White
-	local y = 0.18
-	local thickness = 0.55
-	local height = 1.15
-	local function boundary(partName, size, cf)
-		local p = makePart(model, partName, size, cf, color, Enum.Material.Metal)
-		p.Transparency = 0.12
-		p.CanCollide = false
-		p.CastShadow = false
-		return p
+	local edgeY = 0.22
+	local edgeHeight = 0.22
+	local edgeThickness = 0.45
+
+	local function makeEdge(edgeName, size, cf)
+		local edge = makePart(model, edgeName, size, cf, color, Enum.Material.Metal)
+		edge.Transparency = 0.08
+		edge.CanCollide = false
+		edge.CastShadow = false
+		return edge
 	end
 
-	boundary("NorthBoundary", Vector3.new(width, thickness, 0.65),
-		CFrame.new(x, y, z - depth / 2))
-	boundary("SouthBoundary", Vector3.new(width, thickness, 0.65),
-		CFrame.new(x, y, z + depth / 2))
-	boundary("WestBoundary", Vector3.new(0.65, thickness, depth),
-		CFrame.new(x - width / 2, y, z))
-	boundary("EastBoundary", Vector3.new(0.65, thickness, depth),
-		CFrame.new(x + width / 2, y, z))
+	-- Thin, non-collidable perimeter strips mark the footprint only.
+	makeEdge("NorthEdge", Vector3.new(width, edgeHeight, edgeThickness),
+		CFrame.new(x, edgeY, z - depth / 2))
+	makeEdge("SouthEdge", Vector3.new(width, edgeHeight, edgeThickness),
+		CFrame.new(x, edgeY, z + depth / 2))
+	makeEdge("WestEdge", Vector3.new(edgeThickness, edgeHeight, depth),
+		CFrame.new(x - width / 2, edgeY, z))
+	makeEdge("EastEdge", Vector3.new(edgeThickness, edgeHeight, depth),
+		CFrame.new(x + width / 2, edgeY, z))
 
+	-- Small corner stakes instead of bulky posts.
 	for _, sx in ipairs({-1, 1}) do
 		for _, sz in ipairs({-1, 1}) do
-			local post = makePart(model, "CornerMarker",
-				Vector3.new(1.3, height, 1.3),
-				CFrame.new(x + sx * (width / 2), height / 2, z + sz * (depth / 2)),
+			local stake = makePart(model, "CornerStake",
+				Vector3.new(0.8, 1.6, 0.8),
+				CFrame.new(x + sx * (width / 2), 0.8, z + sz * (depth / 2)),
 				color, Enum.Material.Metal)
-			post.CanCollide = false
+			stake.CanCollide = false
+			stake.CastShadow = false
 		end
 	end
 
-	local sign = makePart(model, "PlotSign",
-		Vector3.new(math.min(width - 8, 24), 0.35, 4),
-		CFrame.new(x, 1.45, z), Color3.fromRGB(29, 32, 38), Enum.Material.Metal)
-	sign.CanCollide = false
+	-- A vertical post with a fixed-pixel BillboardGui keeps text readable
+	-- regardless of viewing angle and avoids the stretched SurfaceGui.
+	local signPost = makePart(model, "LabelPost",
+		Vector3.new(0.55, 4.2, 0.55),
+		CFrame.new(x, 2.1, z - depth / 2 + 2),
+		Color3.fromRGB(35, 38, 44), Enum.Material.Metal)
+	signPost.CanCollide = false
 
-	local gui = Instance.new("SurfaceGui")
-	gui.Name = "PlotLabel"
-	gui.Face = Enum.NormalId.Top
-	gui.CanvasSize = Vector2.new(600, 110)
-	gui.LightInfluence = 0
-	gui.Parent = sign
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "ReadablePlotLabel"
+	billboard.Adornee = signPost
+	billboard.Size = UDim2.fromOffset(280, 66)
+	billboard.StudsOffset = Vector3.new(0, 2.5, 0)
+	billboard.AlwaysOnTop = true
+	billboard.MaxDistance = 400
+	billboard.LightInfluence = 0
+	billboard.Parent = signPost
+
+	local background = Instance.new("Frame")
+	background.Size = UDim2.fromScale(1, 1)
+	background.BackgroundColor3 = Color3.fromRGB(25, 28, 34)
+	background.BackgroundTransparency = 0.08
+	background.BorderSizePixel = 0
+	background.Parent = billboard
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 6)
+	corner.Parent = background
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = color
+	stroke.Thickness = 2
+	stroke.Parent = background
 
 	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
+	label.Size = UDim2.new(1, -12, 1, -8)
+	label.Position = UDim2.fromOffset(6, 4)
 	label.BackgroundTransparency = 1
-	label.Text = name:upper() .. "  |  " .. purpose:upper()
+	label.Text = name:upper() .. "\\n" .. purpose:upper()
 	label.TextColor3 = Color3.fromRGB(245, 242, 230)
-	label.TextScaled = true
+	label.TextScaled = false
+	label.TextSize = 17
+	label.TextWrapped = true
 	label.Font = Enum.Font.GothamBold
-	label.Parent = gui
+	label.Parent = background
 end
 
--- INDUSTRIAL: factory, storage, scrapyard and workshop reservations.
-makePlot("Factory Site", "Industrial", -225, -145, 76, 62, "Landmark / Factory")
-makePlot("Warehouse A", "Industrial", -320, -145, 48, 52, "Warehouse")
-makePlot("Scrapyard", "Industrial", -225, -195, 72, 30, "Gameplay / Scrap")
-makePlot("Auto Workshop", "Industrial", -320, -75, 48, 42, "Workshop")
+-- INDUSTRIAL: lots sit in the interior pockets, away from the local roads.
+makePlot("Factory Site", "Industrial", -225, -112, 38, 34, "Factory")
+makePlot("Warehouse A", "Industrial", -318, -145, 34, 34, "Warehouse")
+makePlot("Scrapyard", "Industrial", -225, -78, 38, 28, "Scrap Yard")
+makePlot("Auto Workshop", "Industrial", -318, -82, 34, 28, "Workshop")
 
--- DOWNTOWN: landmark tower, bank, parking and commercial blocks.
-makePlot("MOGG Tower", "Downtown", 225, -145, 62, 70, "Major Landmark")
-makePlot("Old Bank", "Downtown", 310, -145, 48, 58, "Landmark / Interior")
-makePlot("Parking Structure", "Downtown", 225, -78, 62, 34, "Parking")
-makePlot("Office Block", "Downtown", 310, -78, 48, 34, "Office Buildings")
+-- DOWNTOWN: smaller footprints between the vertical street corridors.
+makePlot("MOGG Tower", "Downtown", 225, -125, 42, 48, "Major Landmark")
+makePlot("Old Bank", "Downtown", 320, -145, 34, 42, "Landmark")
+makePlot("Parking Structure", "Downtown", 225, -72, 42, 28, "Parking")
+makePlot("Office Block", "Downtown", 320, -78, 34, 28, "Offices")
 
--- SHOPPING: mall anchor and smaller retail / market parcels.
-makePlot("Mega Mall", "Shopping", -220, 155, 78, 66, "Major Landmark")
-makePlot("Fashion District", "Shopping", -315, 190, 48, 44, "Retail")
-makePlot("Street Market", "Shopping", -315, 90, 48, 42, "Market")
-makePlot("Electronics Store", "Shopping", -220, 90, 62, 38, "Retail")
+-- SHOPPING: parcels moved inside the blocks, clear of diagonal access roads.
+makePlot("Mega Mall", "Shopping", -220, 165, 48, 42, "Major Landmark")
+makePlot("Fashion District", "Shopping", -315, 175, 34, 34, "Retail")
+makePlot("Street Market", "Shopping", -315, 88, 34, 30, "Market")
+makePlot("Electronics Store", "Shopping", -220, 112, 42, 28, "Retail")
 
--- SUBURBS: apartment block, houses, basketball and local retail.
-makePlot("Apartment Complex", "Suburbs", 225, 175, 62, 54, "Residential")
-makePlot("Residential Block A", "Suburbs", 315, 185, 48, 48, "Houses")
-makePlot("Basketball Court", "Suburbs", 225, 95, 54, 34, "Activity")
-makePlot("Local Shopping", "Suburbs", 315, 95, 48, 34, "Retail")
+-- SUBURBS: mirrored interior blocks with room around access streets.
+makePlot("Apartment Complex", "Suburbs", 225, 175, 42, 42, "Residential")
+makePlot("Residential Block A", "Suburbs", 320, 185, 34, 34, "Houses")
+makePlot("Basketball Court", "Suburbs", 225, 100, 38, 28, "Activity")
+makePlot("Local Shopping", "Suburbs", 320, 92, 34, 28, "Retail")
 
--- ELITE: clinic, gym, villas and private training grounds.
-makePlot("Jawline Clinic", "Elite", -48, 225, 62, 48, "Major Landmark")
-makePlot("Iron Temple Gym", "Elite", 125, 225, 48, 48, "Major Landmark")
-makePlot("Elite Villas", "Elite", -48, 175, 62, 30, "Residential")
-makePlot("Private Training", "Elite", 125, 175, 48, 30, "Activity")
+-- ELITE: positioned north of the diagonal approach road.
+makePlot("Jawline Clinic", "Elite", -48, 225, 42, 36, "Major Landmark")
+makePlot("Iron Temple Gym", "Elite", 125, 225, 38, 36, "Major Landmark")
+makePlot("Elite Villas", "Elite", -48, 175, 42, 28, "Residential")
+makePlot("Private Training", "Elite", 125, 175, 38, 28, "Activity")
 
--- WATERFRONT: marina services, hotel, market and restaurant parcels.
-makePlot("Waterfront Hotel", "Waterfront", -245, -245, 62, 38, "Landmark / Hotel")
-makePlot("Fish Market", "Waterfront", -155, -245, 48, 38, "Market")
-makePlot("Marina Restaurant", "Waterfront", 155, -245, 54, 38, "Restaurant")
-makePlot("Marina Services", "Waterfront", 245, -245, 62, 38, "Marina")
+-- WATERFRONT: narrow reserved plots between the boulevard and promenade.
+makePlot("Waterfront Hotel", "Waterfront", -245, -253, 42, 20, "Hotel")
+makePlot("Fish Market", "Waterfront", -155, -253, 34, 20, "Market")
+makePlot("Marina Restaurant", "Waterfront", 155, -253, 38, 20, "Restaurant")
+makePlot("Marina Services", "Waterfront", 245, -253, 42, 20, "Marina")
 
 --==================================================
 -- FINISHED
