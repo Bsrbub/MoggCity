@@ -5330,7 +5330,7 @@ local function makePlot(name, district, x, z, width, depth, purpose)
 	label.Size = UDim2.new(1, -12, 1, -8)
 	label.Position = UDim2.fromOffset(6, 4)
 	label.BackgroundTransparency = 1
-	label.Text = name:upper() .. "\\n" .. purpose:upper()
+	label.Text = name:upper() .. "\n" .. purpose:upper()
 	label.TextColor3 = Color3.fromRGB(245, 242, 230)
 	label.TextScaled = false
 	label.TextSize = 17
