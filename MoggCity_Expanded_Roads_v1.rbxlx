@@ -5014,7 +5014,7 @@ local function roadSegment(name, ax, az, bx, bz, width, roadType)
 		-- sidewalk strip over that boulevard.
 		local joinsOriginalBoulevard =
 			(name == "WestMainRoad" and ax == -145)
-			or (name == "EastMainRoad" and ax == 155)
+			or (name == "EastMainRoad" and ax == 145)
 		-- Every road segment used to extend its sidewalk beyond both
 		-- endpoints. At bends and junctions those extensions overlapped.
 		-- Keep a clear 5-stud setback at both ends so connected sidewalk
@@ -5079,12 +5079,12 @@ end
 
 -- Main western connection: joins the existing boulevard at (-160, 0).
 route("WestMainRoad", {
-	{-160, 0}, {-220, -35}, {-285, -95}, {-285, -165}, {-190, -205}
+	{-145, 0}, {-220, -35}, {-285, -95}, {-285, -165}, {-190, -205}
 }, 38)
 
 -- Main eastern connection: joins the existing boulevard at (160, 0).
 route("EastMainRoad", {
-	{160, 0}, {220, -30}, {290, -90}, {290, -165}
+	{145, 0}, {220, -30}, {290, -90}, {290, -165}
 }, 38)
 
 -- Shopping district and suburbs access roads.
