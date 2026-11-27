@@ -5370,10 +5370,10 @@ makePlot("Elite Villas", "Elite", -48, 175, 42, 28, "Residential")
 makePlot("Private Training", "Elite", 125, 175, 38, 28, "Activity")
 
 -- WATERFRONT: narrow reserved plots between the boulevard and promenade.
-makePlot("Waterfront Hotel", "Waterfront", -245, -253, 42, 20, "Hotel")
-makePlot("Fish Market", "Waterfront", -155, -253, 34, 20, "Market")
-makePlot("Marina Restaurant", "Waterfront", 155, -253, 38, 20, "Restaurant")
-makePlot("Marina Services", "Waterfront", 245, -253, 42, 20, "Marina")
+makePlot("Waterfront Hotel", "Waterfront", -245, -256, 42, 18, "Hotel")
+makePlot("Fish Market", "Waterfront", -155, -256, 34, 18, "Market")
+makePlot("Marina Restaurant", "Waterfront", 155, -256, 38, 18, "Restaurant")
+makePlot("Marina Services", "Waterfront", 245, -256, 42, 18, "Marina")
 
 --==================================================
 -- FINISHED
