@@ -1,0 +1,296 @@
+MOGG CITY
+STADTPLAN & ENTWICKLUNGSKONZEPT
+================================
+
+1. PROJEKTLEITBILD
+------------------
+
+MOGG CITY ist eine satirische Looksmaxxing-Sandbox im Stil einer modernen amerikanischen Grossstadt. Die Stadt soll nicht nur Kulisse sein: Jedes Viertel erhaelt eine erkennbare Identitaet, eigene Aktivitaeten und Gruende, dorthin zurueckzukehren.
+
+Ziel ist eine grosse, zusammenhaengende Open-World-Stadt mit Raum fuer Erkundung, Kaempfe, Fortschritt, soziale Interaktionen und chaotische Multiplayer-Momente.
+
+Planungsgrundsatz: Die bestehende Innenstadt bleibt vollstaendig erhalten und wird zum zentralen Anker der erweiterten Welt.
+
+
+2. STADTSTRUKTUR
+----------------
+
+Groessenordnung:
+- Zielgroesse ungefaehr 760 x 620 Studs plus Wasserflaeche im Norden.
+- Etwa fuenfmal so gross wie der urspruengliche Stadtkern.
+- Weitgehend flaches Terrain.
+- Gemischter Architekturstil: moderne amerikanische Grossstadt mit alten, heruntergekommenen und luxurioesen Bereichen.
+
+Koordinatensystem:
+- X positiv = Osten
+- X negativ = Westen
+- Z positiv = Sueden
+- Z negativ = Norden
+- Ursprung (0, 0, 0) = Mittelpunkt der bisherigen Innenstadt
+
+Die sechs Stadtteile:
+
+WATERFRONT – NORDEN
+- Marina und Hafen
+- Waterfront-Promenade
+- Hotel
+- Fischmarkt
+- Restaurants
+- Promenade-Platz und Aussichtspunkte
+- Aktivitaeten: Marina-Events, Rennen, Treffpunkte und Erkundung am Wasser
+
+INDUSTRIAL – NORDWESTEN
+- Fabrik
+- Lagerhallen
+- Schrottplatz
+- Autowerkstatt
+- Underground Fight Club
+- Rau, rostig und funktional
+- Aktivitaeten: Fight Nights, Schrottplatz-Loot, Werkstatt, riskante Auftraege und Schwarzmarkt
+
+DOWNTOWN – NORDOSTEN
+- MOGG Tower
+- Buerhohochhaeuser
+- Alte Bank
+- Parkhaus
+- Rooftop Club
+- Dicht, urban und vertikal
+- Aktivitaeten: Prestige-Aufgaben, Rooftop-Events, Parkhaus-Verfolgungen und Hochhaus-Erkundung
+
+SHOPPING – SUEDWESTEN
+- MOGG CITY Mega Mall
+- Fashion District
+- Street Market
+- Food Court
+- Elektronik-Shop
+- Belebt und kommerziell
+- Aktivitaeten: Mode- und Item-Shops, Sammelobjekte und soziale Events
+
+SUBURBS – SUEDOSTEN
+- Wohnhaeuser
+- Apartmentkomplexe
+- Einfamilienhaeuser
+- Basketballplatz
+- Kleines Einkaufszentrum
+- Aktivitaeten: Basketball, kleine Auftraege, Nachbarschafts-NPCs und versteckte Orte
+
+ELITE – SUEDLICH/OBERHALB DES KERNS
+- Villen
+- Elite Gym
+- Luxury Clinic
+- Private Trainingsflaechen
+- Gepflegt, exklusiv und kontrolliert
+- Aktivitaeten: hochwertiges Training, teure Upgrades, private Herausforderungen und Prestige
+
+
+3. STRASSEN- UND VERKEHRSNETZ
+-----------------------------
+
+Die Strassen bilden das verbindende Rueckgrat der Stadt. Die vorhandene Ost-West-Hauptstrasse bleibt bestehen und wird an ihren Enden mit den Erweiterungsstrassen verbunden.
+
+Strassenhierarchie (Planwerte):
+- Hauptstrasse: ca. 38 Studs – Verbindungen vom Stadtkern in die aeusseren Viertel.
+- Boulevard: ca. 48 Studs – breite repraesentative Verbindung, insbesondere entlang der Waterfront.
+- Nebenstrasse: ca. 24 Studs – verteilt den Verkehr innerhalb der Stadtteile.
+- Lokale Strasse/Gasse: ca. 13–14 Studs – Zufahrten, Hinterhoefe, Industrieflächen und kleinere Verbindungen.
+- Promenade: ca. 18 Studs – Fussgaengerbereich am Wasser, getrennt vom normalen Strassenverkehr.
+
+Geplante Hauptverbindungen:
+- WestMainRoad: verbindet den westlichen Rand der Innenstadt mit Industrial und dem Hafenbereich.
+- EastMainRoad: verbindet den oestlichen Rand der Innenstadt mit Downtown.
+- ShoppingRoad: fuehrt vom Kern in das Shopping-Viertel.
+- SuburbsRoad: erschliesst die Wohngebiete im Suedosten.
+- EliteRoad: verbindet die gehobenen Bereiche mit dem restlichen Strassennetz.
+- CoastalBoulevard: verbindet den Hafenbereich mit der oestlichen Waterfront-/Downtown-Seite.
+- WaterfrontPromenade: durchgehender Fussweg entlang des Wassers.
+
+Gestaltungsregeln:
+- Strassenabschnitte muessen an ihren Enden sauber anschliessen.
+- Kurven werden durch kurze, kontrollierte Teilstuecke geformt.
+- Keine sichtbaren Asphaltluecken, dreieckigen Grasreste oder unnoetig grossen Ueberlappungen an Kreuzungen.
+- Ausserhalb der bestehenden Innenstadt werden Gehwege und Bordsteine zunaechst weggelassen.
+- Die vorhandene Innenstadt bleibt in dieser Hinsicht unveraendert.
+- Strassenmarkierungen sollen zur Breite und Funktion passen.
+
+Verkehrssystem – spaetere Ausbaustufe:
+Fahrzeuge sollen langfristig einem Strassennetz aus Knotenpunkten und Wegpunkten folgen. Ampeln, Kreuzungen, Parkplaetze, Fussgaenger und Polizei-Verfolgungen werden ergaenzt, sobald Strassen und Grundstuecke stabil sind.
+
+
+4. LANDMARKEN UND WICHTIGE ORTE
+-------------------------------
+
+Landmarken sind handgefertigte Gebaeude oder Anlagen, die sich klar von modularen Standardgebaeuden abheben. Sie dienen als Orientierungspunkte und als Ziele fuer Missionen und Aktivitaeten.
+
+MOGG CITY MEGA MALL – SHOPPING
+- Grosser sozialer Treffpunkt
+- Shops, Fashion, Food Court und moegliche Events
+
+MOGG TOWER – DOWNTOWN
+- Ikonisches Hochhaus
+- Dachbereiche, Bueros und Prestige-Location
+
+THE JAWLINE CLINIC – ELITE/CITY
+- Zentrale Looksmaxxing-Clinic
+- Upgrades, kosmetische Items und Fortschritt
+
+IRON TEMPLE GYM – ELITE
+- Training und Werteverbesserung
+- Herausforderungen und Ranglisten
+
+MOGG CITY POLICE DEPARTMENT – KERN/DOWNTOWN
+- Polizei und Fahndung
+- Arrest-Mechaniken und Verfolgungsstarts
+
+UNDERGROUND FIGHT CLUB – INDUSTRIAL
+- Illegale Kaempfe
+- Bossgegner, Turniere und riskante Belohnungen
+
+MOGG CITY STADIUM – STANDORT NOCH OFFEN
+- Grosse Events und Wettbewerbe
+- Massen-PvP oder zeitlich begrenzte Aktivitaeten
+
+Gebaeude ausserhalb der Landmarken:
+Die restliche Stadt wird aus etwa 10–15 modularen Gebaeudefamilien aufgebaut. Variiert werden:
+- Grundriss und Gebaeudehoehe
+- Stockwerkszahl
+- Fassadenmaterial und Farbe
+- Fenster, Balkone und Erker
+- Dachform
+- Klimaanlagen und Dachaufbauten
+- Eingaenge und Beschilderung
+
+Gebaeudestile nach Viertel:
+- Coastal
+- Industrial
+- Urban
+- Commercial
+- Residential
+- Luxury
+
+Wichtige Gebaeude sollen begehbar sein. Bei normalen Gebaeuden genuegt zunaechst eine glaubwuerdige Aussenfassade. Innenraeume werden gezielt dort gebaut, wo sie Gameplay ermoeglichen.
+
+
+5. GAMEPLAY UND STADTLEBEN
+--------------------------
+
+Die Stadt soll sich auch ohne aktive Mission lebendig anfuehlen. Gleichzeitig muessen Orte einen spielerischen Zweck haben. Spieler sollen Gruende haben, die Viertel zu wechseln, Risiken einzugehen und ihren Charakter weiterzuentwickeln.
+
+Kernschleife:
+
+LOOKSMAXXING
+- Items finden, kaufen, stehlen oder erbeuten
+- Items sichtbar am Charakter ausruesten
+- Charakterwerte und Faehigkeiten verbessern
+
+WETTBEWERB
+- Andere Spieler moggen
+- Ranglisten erklimmen
+- An Wettbewerben teilnehmen
+
+PROGRESSION
+- Attribute, Faehigkeiten und Ausruestung verbessern
+- Neue Orte und Aktivitaeten freischalten
+
+RISIKO
+- Mogg Aura/Fahndungsdruck steigt durch auffaelliges Verhalten
+- NPC-Aufmerksamkeit und Polizei koennen zunehmen
+- Das System soll starkes Spielen belohnen, aber unbegrenztes Snowballing verhindern
+
+KONFLIKT
+- PvP-Zonen
+- Fight Club
+- Bossgegner
+- Verfolgungen
+- Revierkonflikte
+
+ERKUNDUNG
+- Daecher und Hinterhoefe
+- Garagen und versteckte Raeume
+- Shops und begehbare Landmarken
+
+NPC- und Atmosphaerensystem:
+NPCs sollen telefonieren, einkaufen, trainieren, herumstehen und auf Events reagieren. Werbung, Looksmaxxing-Plakate, Vorher-Nachher-Billboards, Ranglistenbildschirme und MOGG-Score-Anzeigen transportieren die satirische Spielwelt. NPC-Reaktionen koennen spaeter von Look, Power und Fahndungsstatus abhaengen.
+
+
+6. TECHNISCHER AUFBAU
+---------------------
+
+Die Stadt wird in getrennte Systeme aufgeteilt. So kann jedes System gezielt erweitert werden, ohne den bestehenden Stadtkern unnoetig zu veraendern.
+
+GEPLANTE SYSTEME
+
+CityManager
+- Steuert Aufbau-Reihenfolge und Koordination aller Stadtgeneratoren.
+
+RoadGenerator
+- Erzeugt Strassen, Kurven, Kreuzungen und spaeter Verkehrsdetails.
+
+DistrictManager
+- Verwaltet Grenzen, Stil und Konfiguration der sechs Stadtteile.
+
+BuildingGenerator
+- Erzeugt modulare Gebaeude anhand von Familien, Grundstuecken und Seed.
+
+TrafficController
+- Fahrzeuge, Routen, Ampeln und spaeter Park-/Verkehrslogik.
+
+NPCController
+- Passanten, Tagesablaeufe, Reaktionen und einfache Interaktionen.
+
+MoggCultureController
+- Billboards, Rankings, MOGG-Score und staedtische Wettbewerbe.
+
+WorldInteractionController
+- Tueren, Shops, Innenraeume, Aufzuege und interaktive Weltobjekte.
+
+Technische Leitplanken:
+- Ein fester Zufalls-Seed (48127) sorgt dafuer, dass prozedurale Stadtteile auf jedem Server gleich aufgebaut werden.
+- Generatoren bleiben voneinander getrennt und loeschen keine fremden Stadtbereiche.
+- Die bestehende Innenstadt wird nicht neu generiert, solange sie nicht ausdruecklich ueberarbeitet werden soll.
+- Wichtige Gameplay-Logik wird serverseitig validiert; UI und Effekte duerfen clientseitig laufen.
+- Performance hat Vorrang vor unnoetigen Einzelteilen: wiederverwendbare Module, Streaming und gezielte Innenraeume.
+
+
+7. EMPFOHLENE ENTWICKLUNGSPHASEN
+--------------------------------
+
+PHASE 01 – GRUNDLAGE STABILISIEREN
+Koordinatensystem, CityConfig, bestehende Innenstadt und saubere Strassenanschluesse sichern.
+
+PHASE 02 – STRASSENNETZ FERTIGSTELLEN
+Kurven, Kreuzungen, lokale Strassen, Promenade und alle Uebergaenge pruefen.
+
+PHASE 03 – GRUNDSTUECKE UND BEZIRKE
+Bauflaechen reservieren, Bezirksstile definieren und Uebergaenge zwischen Vierteln gestalten.
+
+PHASE 04 – GEBAEUDE UND LANDMARKEN
+Gebaeudefamilien erstellen; danach Mall, Tower, Clinic, Gym, Police Department und Fight Club.
+
+PHASE 05 – VERKEHR UND STADTLEBEN
+Traffic-Routen, NPCs, Beleuchtung, Schilder, Billboards und Strassenobjekte ergaenzen.
+
+PHASE 06 – GAMEPLAY INTEGRIEREN
+Shops, Items, Looksmaxxing, Missionen, PvP, Mogg Aura und Belohnungssystem verbinden.
+
+PHASE 07 – OPTIMIEREN UND VEROEFFENTLICHEN
+Streaming, Performance, Mobile-Steuerung, Multiplayer-Tests und Balancing.
+
+
+8. OFFENE ENTSCHEIDUNGEN
+------------------------
+
+Folgende Punkte bleiben bewusst offen und koennen beim Bau anhand des tatsaechlichen Platzbedarfs entschieden werden:
+- Exakte Grundstuecksgroessen und Positionen der Landmarken
+- Standort des MOGG CITY STADIUM
+- Welche Standardgebaeude Innenraeume erhalten
+- Anzahl und Verteilung von Shops, Garagen, Parkplaetzen und versteckten Bereichen
+- Verkehrsdichte, NPC-Anzahl und Performance-Budget pro Stadtteil
+
+LEITENTSCHEIDUNG
+----------------
+Erst eine zusammenhaengende, gut lesbare Stadt bauen – danach die Viertel mit Aktivitaeten fuellen. Eine kleinere, funktionierende Welt ist wertvoller als eine riesige, aber leere Map.
+
+
+HINWEIS ZUM PLANUNGSSTAND
+-------------------------
+Dies ist der Masterplan fuer die geplante Stadterweiterung. Er beschreibt Zielbild, Stadtteile, Strassenstruktur, Landmarken, Gameplay und technische Reihenfolge. Nicht alle beschriebenen Inhalte sind bereits in Roblox Studio umgesetzt oder getestet.
