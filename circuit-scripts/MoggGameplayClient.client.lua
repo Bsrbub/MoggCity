@@ -1,0 +1,1233 @@
+-- StarterPlayer / StarterPlayerScripts / MoggGameplayClient (LocalScript)
+-- All game transactions and combat results remain authoritative on the server.
+local Players=game:GetService('Players')
+local RS=game:GetService('ReplicatedStorage')
+local W=game:GetService('Workspace')
+local UIS=game:GetService('UserInputService')
+local Run=game:GetService('RunService')
+local Debris=game:GetService('Debris')
+local Tween=game:GetService('TweenService')
+local player=Players.LocalPlayer
+print('[Mogg 1.6] Client boot')
+local playerGui=player:WaitForChild('PlayerGui')
+local old=playerGui:FindFirstChild('MoggGameplayHUD'); if old then old:Destroy() end
+local gui=Instance.new('ScreenGui'); gui.Name='MoggGameplayHUD'; gui.ResetOnSpawn=false; gui.DisplayOrder=20; gui.IgnoreGuiInset=true; gui.ZIndexBehavior=Enum.ZIndexBehavior.Sibling; gui.Parent=playerGui
+local boot=Instance.new('TextLabel'); boot.Name='ConnectionStatus'; boot.Size=UDim2.fromOffset(300,78); boot.Position=UDim2.fromOffset(18,55); boot.BackgroundColor3=Color3.fromRGB(21,27,32); boot.TextColor3=Color3.fromRGB(225,183,94); boot.TextSize=15; boot.TextWrapped=true; boot.Font=Enum.Font.GothamBold; boot.Text='MOGG CITY 1.6\nConnecting to gameplay...'; boot.ZIndex=30; boot.Parent=gui
+local function builtinConfig()
+-- ReplicatedStorage / MoggConfig (ModuleScript)
+-- All game values are also evaluated by the server, never trusted from a client.
+local C = {}
+C.Version = '1.6'
+C.StartCash = 500 -- matches current published project setting
+C.PursuitSeconds = 120
+C.ProtectionSeconds = 0
+C.Thresholds = {20, 30, 40, 50, 60}
+C.MaxAura = 65
+C.AuraDecay = 0.32
+C.Rarities = {'Common','Uncommon','Rare','Epic','Legendary','Mythic','Transcendent'}
+C.Colors = {'#A6ADB5','#72C28B','#65A8F0','#B38AEF','#F4BF57','#F06B68','#F084DD'}
+C.TierBonus = {3,6,10,15,22,32,45}
+C.TierPrice = {0,250,900,2400,6500,15000,35000}
+C.TierDamage = {1,1.20,1.43,1.68,1.94,2.22,2.52}
+C.Slots = {'Eyes','Jaw','Cheeks','Brows','Hair','Frame','Muscle','Height','Style'}
+C.SlotData = {
+ Eyes={category='PSL',shop='Clinic',names={'Basic Hunter Eyes','Sharp Hunter Eyes','Predator Eyes','Laser Hunter Eyes','Divine Hunter Eyes','Ascended Hunter Eyes','Reality Breaking Eyes'}},
+ Jaw={category='PSL',shop='Clinic',names={'Basic Jawline','Angular Jaw','Titanium Chin','Diamond Jaw','Monolith Jaw','Continental Chin','Reality Breaking Jaw'}},
+ Cheeks={category='PSL',shop='Clinic',names={'Basic Cheekbones','Sharp Cheekbones','Crystal Cheeks','Diamond Cheekbones','Titanium Cheeks','Celestial Cheeks','Omni Cheekbones'}},
+ Brows={category='PSL',shop='Barber',names={'Basic Brows','Alpha Brows','Precision Brows','Shock Brows','Royal Brows','Thunder Brows','Infinity Brows'}},
+ Hair={category='PSL',shop='Barber',names={'Basic Hair','Volume Hair','Flow Hair','Whip Hair','Crown Hair','Solar Mane','Infinite Mane'}},
+ Frame={category='Appeal',shop='Gym',names={'Basic Frame','Frame Extender','Wide Frame','Industrial Shoulders','Titan Frame','Atlas Frame','Planetary Frame'}},
+ Muscle={category='Appeal',shop='Gym',names={'Basic Muscle','Muscle Boost','Power Muscle','Titan Muscle','Olympian Muscle','Colossal Muscle','Universal Muscle'}},
+ Height={category='Appeal',shop='Mall',names={'Basic Height','Height Booster','HeightMaxx XL','Tower Boost','Skyline Height','Colossal Height','Stratosphere Height'}},
+ Style={category='Status',shop='Mall',names={'Basic Outfit','Premium Outfit','Designer Fit','Luxury Fit','Royal Fit','Icon Collection','Global Ambassador Fit'}},
+}
+C.Items = {}
+for _,slot in ipairs(C.Slots) do
+ local d=C.SlotData[slot]
+ for tier,name in ipairs(d.names) do
+  local id=slot..'_'..tier
+  C.Items[id]={id=id,slot=slot,tier=tier,name=name,category=d.category,shop=d.shop,price=C.TierPrice[tier],bonus=C.TierBonus[tier],rarity=C.Rarities[tier]}
+ end
+end
+C.CarOrder={'Sedan','SUV','SportsCar','Van'}
+C.Cars={Sedan={price=1300,status=7},SUV={price=3500,status=12},SportsCar={price=8500,status=23},Van={price=2500,status=9}}
+-- Each ability specifies its owning cosmetic slot and minimum equipped tier.
+-- Damage for Eye laser is per pulse; pulse interval is .24 seconds.
+-- One signature power per physical slot. Dodge is a universal utility; Style is passive.
+C.Abilities={
+ {id='Laser',name='Laser Vision',slot='Eyes',tier=1,damage=6,energy=3,cooldown=.24,range=95,kind='laser',description='Sustained twin eye beams'},
+ {id='Jaw',name='Jaw Slam',slot='Jaw',tier=1,damage=27,energy=10,cooldown=1.45,range=11,kind='cone',knock=35,description='Wide frontal jaw strike'},
+ {id='Charge',name='Frame Charge',slot='Frame',tier=1,damage=25,energy=12,cooldown=2.4,range=23,kind='charge',knock=42,description='Rush forward through a narrow lane'},
+ {id='Stomp',name='Height Stomp',slot='Height',tier=1,damage=25,energy=17,cooldown=4,range=20,kind='area',slow=1.2,knock=18,description='Ground shockwave slows surrounding foes'},
+ {id='Shield',name='Cheekbone Shield',slot='Cheeks',tier=1,energy=15,cooldown=8,kind='shield',duration=3.5,description='Temporary armor; stronger tiers absorb more'},
+ {id='Smash',name='Muscle Punch',slot='Muscle',tier=1,damage=44,energy=12,cooldown=2.1,range=10,kind='single',knock=45,description='Heavy focused punch against one target'},
+ {id='Brow',name='Brow Lock',slot='Brows',tier=1,damage=8,energy=13,cooldown=4.5,range=40,kind='precision',slow=2.1,description='Precision glare slows one distant target'},
+ {id='Whip',name='Hair Grapple',slot='Hair',tier=1,damage=12,energy=16,cooldown=4,range=17,kind='pull',knock=25,description='Hair pulls nearby enemies toward you'},
+ {id='Dodge',name='Quickstep',slot='Frame',tier=1,universal=true,energy=12,cooldown=3,kind='dodge',range=10,description='Universal evasive movement'},
+}
+C.AbilityById={}
+for _,a in ipairs(C.Abilities) do C.AbilityById[a.id]=a end
+C.Jobs={
+ Delivery={name='PACKAGE DELIVERY',site='Mall',description='Deliver two to four packages to changing businesses, then return to dispatch.',base=300,max=650},
+ Taxi={name='TAXI DRIVER',site='Auto',description='Complete two passenger trips in the same car. Stop at each marked location.',base=400,max=850},
+ Model={name='MODEL SHOOT',site='Barber',description='Four landmark shoots in random order. Hit the short gold window three times per venue. Beat the rival score.',base=500,max=2500},
+ Fitness={name='FITNESS CIRCUIT',site='Gym',description='Run three to five changing checkpoints and return to the gym on foot.',base=350,max=850},
+ Sponsor={name='SPONSOR CONTRACT',site='Clinic',description='Film three landmark campaigns and return to the clinic. Requires 25 Status.',base=700,max=3000},
+ Race={name='CITY GRAND PRIX',site='Auto',description='Two laps in a randomly selected direction. Beat the ghost rival in the same car.',base=850,max=2500},
+ Tour={name='LANDMARK TOUR',site='Hotel',description='Visit the MOGG Tower, Mega Mall, Iron Temple Gym and waterfront. Return to the hotel.',base=550,max=1100},
+ Cargo={name='MARINA EXPRESS',site='Marina',description='Collect a shipment and deliver it to the hotel, mall and workshop.',base=550,max=1200},
+ BreakIn={name='CLINIC BREAK-IN',site='Fight',description='Connect two fictional energy circuits before time runs out, collect the artifact and escape the pursuit.',base=1400,max=3000,crime=true,heat=30},
+ BankHeist={name='BANK RAID',site='Fight',description='Connect three increasingly complex energy circuits, escape the two-minute pursuit and deliver your loot.',base=3500,max=6000,crime=true,heat=50},
+ TowerHeist={name='MOGG TOWER RAID',site='Fight',description='Recover a secret prototype from MOGG Tower. Connect four difficult energy circuits while avoiding the moving interference field, then escape the highest wanted level.',base=4500,max=8500,crime=true,heat=60},
+}
+C.JobOrder={'Delivery','Taxi','Model','Fitness','Sponsor','Race','Tour','Cargo','BreakIn','BankHeist','TowerHeist'}
+
+C.Jobs.Courier={name='VIP EXPRESS',site='Hotel',description='Deliver urgent gifts to three randomly selected businesses before time runs out.',base=650,max=1400}
+C.Jobs.Promo={name='STREET PROMOTER',site='Mall',description='Perform three quick promotional poses at changing venues.',base=500,max=1300}
+C.Jobs.Strength={name='STRENGTH SHOWCASE',site='Gym',description='Perform strength demonstrations at three venues on foot.',base=550,max=1500}
+C.Jobs.Patrol={name='VALET INSPECTION',site='Auto',description='Drive to three randomized roadside inspection points and stop.',base=500,max=1350}
+C.Jobs.AuraRush={name='AURA LAB RAID',site='Fight',description='Connect three fictional energy circuits, collect the artifact and escape the pursuit.',base=2500,max=5500,crime=true,heat=40}
+C.Jobs.Campaign={name='TOWER CAMPAIGN',site='Tower',description='Pose for a timed commercial at three changing venues.',base=850,max=2000}
+for _,id in ipairs({'Courier','Promo','Strength','Patrol','AuraRush','Campaign'}) do table.insert(C.JobOrder,id) end
+C.Upgrades={Armor={name='Reinforced armor',price=2200},Engine={name='Sport engine',price=2800},Handling={name='Grip package',price=1700},Laser={name='Auto-lock laser',price=4500},Pulse={name='Auto-lock pulse cannon',price=7500}}
+C.UpgradeOrder={'Armor','Engine','Handling','Laser','Pulse'}
+
+-- Fictional arcade circuit. Bits are north=1, east=2, south=4, west=8.
+C.Circuit={}
+function C.Circuit.rotate(mask)
+ return bit32.band(bit32.lshift(mask,1),15)+bit32.rshift(mask,3)
+end
+function C.Circuit.scanner(board,serverNow)
+ local elapsed=serverNow-board.epoch
+ if elapsed<0 then return nil end
+ local tick=math.floor(elapsed/board.period)
+ if elapsed-tick*board.period>=board.period*.68 then return nil end
+ return (board.phase+tick*board.direction)%board.size+1
+end
+function C.Circuit.trace(board)
+ local n=board.size; local row,col,entry=board.startRow,1,8; local powered={}
+ for _=1,n*n do
+  local index=(row-1)*n+col
+  local mask=board.masks[index]
+  if not mask or powered[index] or bit32.band(mask,entry)==0 then return powered,false end
+  powered[index]=true
+  local exit=mask-entry
+  if exit==1 then row-=1; entry=4
+  elseif exit==2 then col+=1; entry=8
+  elseif exit==4 then row+=1; entry=1
+  elseif exit==8 then col-=1; entry=2
+  else return powered,false end
+  if col==n+1 then return powered,row==board.exitRow and exit==2 end
+  if row<1 or row>n or col<1 or col>n then return powered,false end
+ end
+ return powered,false
+end
+C.ShopNames={Tower='MOGG TOWER',Hotel='WATERFRONT HOTEL',Marina='MARINA SERVICES',Jobs='CITY JOBS',Clinic='JAWLINE CLINIC',Barber='BARBERSHOP',Gym='IRON TEMPLE GYM',Mall='MOGG MEGA MALL',Auto='AUTO SHOP',Pawn='PAWN SHOP',Insurance='MOGG INSURANCE',Bank='AURA BANK',Fight='FIGHT CLUB'}
+function C.Starter()
+ local d={cash=C.StartCash,bank=0,raceBest=0,raceBestVersion=2,owned={},equipped={},insured={},cars={},tuning={},wins=0,mission=false,pendingPursuit=false,protectionExpires=0}
+ for _,slot in ipairs(C.Slots) do local id=slot..'_1'; d.owned[id]=true; d.equipped[slot]=id end
+ return d
+end
+function C.Stats(d)
+ local p,a,s=0,0,0
+ for _,slot in ipairs(C.Slots) do
+  local item=C.Items[d.equipped[slot]]
+  if item and d.owned[item.id] then
+   if item.category=='PSL' then p=p+item.bonus elseif item.category=='Appeal' then a=a+item.bonus else s=s+item.bonus end
+  end
+ end
+ local carStatus=0
+ for id in pairs(d.cars) do if C.Cars[id] then carStatus=carStatus+C.Cars[id].status end end
+ -- Saturating wealth: no infinite stat growth from cash. Cash plus bank balance counts.
+ local wealth=math.floor(65*(1-math.exp(-(d.cash+d.bank)/18000)))
+ return math.min(100,s+carStatus+wealth),math.min(100,p),math.min(100,a)
+end
+function C.Level(d,aura)
+ local s,p,a=C.Stats(d)
+ return math.floor((s+p+a)/3+(aura or 0)+.5)
+end
+function C.Wanted(level)
+ local n=0
+ for i,v in ipairs(C.Thresholds) do if level>=v then n=i end end
+ return n
+end
+-- Every tier changes something besides the Mogg score. All values derive from equipped, owned cosmetics.
+function C.Tier(d,slot)
+ local i=C.Items[d.equipped[slot]]
+ return i and i.slot==slot and d.owned[i.id] and i.tier or 1
+end
+function C.Perks(d)
+ local f,h,m,b,hair,ch,style=C.Tier(d,'Frame')-1,C.Tier(d,'Height')-1,C.Tier(d,'Muscle')-1,C.Tier(d,'Brows')-1,C.Tier(d,'Hair')-1,C.Tier(d,'Cheeks')-1,C.Tier(d,'Style')-1
+ return {maxHealth=100+12*f+9*h,walkBonus=.45*h,damage=1+.025*m,resist=.03*ch,regen=10+1.25*hair,cooldown=1-.035*b,mogReward=1+.05*style,knockResist=1-.07*f}
+end
+function C.AbilityStats(d,id)
+ local a=C.AbilityById[id]; if not a then return nil end
+ local t=a.universal and 1 or C.Tier(d,a.slot); local p=C.Perks(d)
+ return {tier=t,unlocked=t>=a.tier,damage=(a.damage or 0)*C.TierDamage[t]*p.damage,energy=a.energy,
+  cooldown=a.cooldown*(a.universal and 1 or p.cooldown),range=(a.range or 0)*(1+.035*(t-1)),
+  knock=(a.knock or 0)*(1+.05*(t-1)),duration=a.duration and a.duration*(1+.08*(t-1)) or 0,
+  slow=a.slow and a.slow*(1+.12*(t-1)) or nil,shieldReduction=id=='Shield' and (.55+.025*(t-1)) or 0}
+end
+function C.ItemPerk(item)
+ local n=item.tier-1; local pct=math.floor((C.TierDamage[item.tier]-1)*100+.5)
+ if item.slot=='Eyes' then return 'Laser +'..pct..'% damage / range +'..math.floor(n*3.5+.5)..'%'
+ elseif item.slot=='Jaw' then return 'Jaw Slam +'..pct..'% damage / +'..n*5 ..'% knockback'
+ elseif item.slot=='Cheeks' then return 'Damage reduction '..n*3 ..'% / stronger shield duration'
+ elseif item.slot=='Brows' then return 'All cooldowns -'..math.floor(n*3.5+.5)..'% / Brow Lock'
+ elseif item.slot=='Hair' then return string.format('Energy regen +%.2f/s / Hair Grapple',n*1.25)
+ elseif item.slot=='Frame' then return '+'..n*12 ..' max HP / knockback resist '..n*7 ..'%'
+ elseif item.slot=='Muscle' then return 'All damage +'..math.floor(n*2.5+.5)..'% / Muscle Punch +'..pct..'%'
+ elseif item.slot=='Height' then return string.format('+%d max HP / +%.2f walk speed',n*9,n*.45)
+ else return 'Mog cash +'..n*5 ..'% / sponsorship income' end
+end
+return C
+end
+local function loadConfig()
+ local module=RS:FindFirstChild('MoggConfig') or RS:WaitForChild('MoggConfig',5)
+ if module and module:IsA('ModuleScript') then
+  local ok,value=pcall(require,module)
+  if ok and type(value)=='table' and value.Version=='1.6' and type(value.Circuit)=='table' and type(value.Starter)=='function' and type(value.Stats)=='function' then return value end
+  warn('[Mogg 1.6] MoggConfig could not be loaded:',tostring(value))
+ else warn('[Mogg 1.6] MoggConfig missing or wrong instance type') end
+ -- Local copy of exactly the same configuration. No client-authoritative state.
+ return builtinConfig()
+end
+local C=loadConfig()
+local remote,request,update
+local started=os.clock(); local notified=false
+repeat
+ remote=RS:FindFirstChild('MoggGameplay')
+ request=remote and remote:FindFirstChild('Request')
+ update=remote and remote:FindFirstChild('Update')
+ if request and update and request:IsA('RemoteEvent') and update:IsA('RemoteEvent') and remote:GetAttribute('ServerReady')==true then break end
+ local phase=RS:GetAttribute('MoggGameplayBoot') or 'Server has not started'
+ boot.Text='MOGG CITY 1.6\n'..tostring(phase)..'\nWaiting for gameplay connection'
+ if not notified and os.clock()-started>12 then notified=true; warn('[Mogg 1.6] Still waiting for server:',phase) end
+ task.wait(.5)
+until not gui.Parent
+if not gui.Parent then return end
+boot.Text='MOGG CITY 1.6\nBuilding HUD...'
+
+local palette={base=Color3.fromRGB(21,27,32),card=Color3.fromRGB(30,37,43),line=Color3.fromRGB(62,71,77),text=Color3.fromRGB(239,234,222),muted=Color3.fromRGB(157,171,175),gold=Color3.fromRGB(225,183,94),teal=Color3.fromRGB(101,193,177),blue=Color3.fromRGB(117,168,218),green=Color3.fromRGB(145,183,112),red=Color3.fromRGB(225,100,88)}
+local function new(class,props,parent)
+ local o=Instance.new(class); for k,v in pairs(props or {}) do o[k]=v end; o.Parent=parent; return o
+end
+local function rounded(o,r) new('UICorner',{CornerRadius=UDim.new(0,r or 7)},o) end
+local function line(o,col) new('UIStroke',{Color=col or palette.line,Thickness=1,Transparency=.15},o) end
+local function frame(parent,pos,size,col)
+ local f=new('Frame',{Position=pos,Size=size,BackgroundColor3=col or palette.card,BorderSizePixel=0},parent); rounded(f); return f
+end
+local function label(parent,text,pos,size,font,col,align)
+ return new('TextLabel',{Position=pos,Size=size,BackgroundTransparency=1,Text=text or '',TextColor3=col or palette.text,Font=font or Enum.Font.GothamMedium,TextSize=14,TextXAlignment=align or Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd},parent)
+end
+local function button(parent,text,pos,size,fn,col)
+ local b=new('TextButton',{Text=text,Position=pos,Size=size,BackgroundColor3=col or palette.line,TextColor3=palette.text,Font=Enum.Font.GothamBold,TextSize=13,BorderSizePixel=0,AutoButtonColor=true},parent); rounded(b,5); if fn then b.Activated:Connect(fn) end; return b
+end
+local function formatMoney(v)
+ local str=tostring(math.floor(tonumber(v) or 0)); return '$'..str:reverse():gsub('(%d%d%d)','%1,'):reverse():gsub('^,','')
+end
+local function timeText(t) t=math.max(0,math.ceil(t or 0)); return string.format('%02d:%02d',math.floor(t/60),t%60) end
+local function rarityColor(t) return Color3.fromHex(C.Colors[t] or C.Colors[1]) end
+local function laserColor(t) return t==1 and Color3.fromRGB(255,77,64) or rarityColor(t) end
+local state=nil; local combatPerks=nil; local combatStats={}; local lastStateAt=os.clock(); local menuKind=nil; local noticeAt=0; local captureUntil=0
+local scalers={}
+local function scalable(panel,baseWidth,baseHeight) scalers[#scalers+1]={object=new('UIScale',{Scale=1},panel),w=baseWidth,h=baseHeight} end
+-- UI uses a single bounded scaling factor; narrow screens get smaller panels and scrollable lists.
+local function scaleGui()
+ local cam=W.CurrentCamera; if not cam then return end
+ local vp=cam.ViewportSize; for _,v in ipairs(scalers) do v.object.Scale=math.clamp(math.min(vp.X/v.w,vp.Y/v.h),.40,1) end
+end
+scaleGui()
+local cameraConnection
+local function watchCamera()
+ if cameraConnection then cameraConnection:Disconnect() end
+ local cam=W.CurrentCamera; if cam then cameraConnection=cam:GetPropertyChangedSignal('ViewportSize'):Connect(scaleGui) end; scaleGui()
+end
+W:GetPropertyChangedSignal('CurrentCamera'):Connect(watchCamera); watchCamera()
+local hud=frame(gui,UDim2.fromOffset(12,48),UDim2.fromOffset(212,145),palette.base); hud.BackgroundTransparency=.24; line(hud)
+local cash=label(hud,'$...',UDim2.fromOffset(9,5),UDim2.fromOffset(108,24),Enum.Font.GothamBold,palette.gold); cash.TextSize=19
+local level=label(hud,'MOGG —',UDim2.fromOffset(112,5),UDim2.fromOffset(91,24),Enum.Font.GothamBlack,palette.text,Enum.TextXAlignment.Right); level.TextSize=16
+local stats={}
+local function stat(name,x,col)
+ local title=label(hud,name,UDim2.fromOffset(x,32),UDim2.fromOffset(64,13),Enum.Font.GothamBold,col,Enum.TextXAlignment.Center); title.TextSize=10
+ local val=label(hud,'—',UDim2.fromOffset(x,44),UDim2.fromOffset(64,16),Enum.Font.GothamMedium,palette.text,Enum.TextXAlignment.Center); val.TextSize=12
+ local track=frame(hud,UDim2.fromOffset(x+5,62),UDim2.fromOffset(54,3),palette.line); track.ClipsDescendants=true
+ local fill=frame(track,UDim2.fromScale(0,0),UDim2.fromScale(0,1),col); rounded(fill,2)
+ stats[name]={val=val,fill=fill}
+end
+stat('STATUS',7,palette.gold); stat('PSL',74,palette.blue); stat('APPEAL',141,palette.green)
+local auraLabel=label(hud,'AURA +0',UDim2.fromOffset(9,69),UDim2.fromOffset(83,17),Enum.Font.GothamBold,palette.teal); auraLabel.TextSize=11
+local inventoryButton,abilityButton
+local statusText=label(hud,'Connecting...',UDim2.fromOffset(9,88),UDim2.fromOffset(194,16),Enum.Font.GothamMedium,palette.muted); statusText.TextSize=10
+local pursuit=frame(gui,UDim2.new(.5,0,0,48),UDim2.fromOffset(236,44),palette.base); pursuit.AnchorPoint=Vector2.new(.5,0); pursuit.BackgroundTransparency=.2; line(pursuit,palette.red); pursuit.Visible=false
+local star=label(pursuit,'★ ★ ★',UDim2.fromOffset(8,3),UDim2.fromOffset(140,18),Enum.Font.GothamBold,palette.gold); star.TextSize=15
+local pursuitTitle=label(pursuit,'MOGG POLICE',UDim2.fromOffset(8,21),UDim2.fromOffset(145,17),Enum.Font.GothamBlack,palette.text); pursuitTitle.TextSize=11
+local timer=label(pursuit,'02:00',UDim2.fromOffset(152,4),UDim2.fromOffset(75,35),Enum.Font.GothamBold,palette.red,Enum.TextXAlignment.Right); timer.TextSize=23
+local notice=frame(gui,UDim2.new(.5,0,.74,0),UDim2.fromOffset(490,42),palette.base); notice.AnchorPoint=Vector2.new(.5,.5); line(notice,palette.gold); notice.Visible=false
+local noticeText=label(notice,'',UDim2.fromOffset(12,4),UDim2.new(1,-24,1,-8),Enum.Font.GothamBold,palette.text,Enum.TextXAlignment.Center); noticeText.TextWrapped=true; noticeText.TextTruncate=Enum.TextTruncate.None
+local function notify(text)
+ noticeText.Text=tostring(text); notice.Visible=true; noticeAt=os.clock()+4.5
+end
+local crosshair=label(gui,'+',UDim2.fromScale(.5,.5),UDim2.fromOffset(25,25),Enum.Font.GothamBold,palette.text,Enum.TextXAlignment.Center); crosshair.AnchorPoint=Vector2.new(.5,.5); crosshair.TextSize=20; crosshair.TextTransparency=.28
+local hotbar=frame(gui,UDim2.new(.5,0,1,-18),UDim2.fromOffset(418,82),palette.base); hotbar.AnchorPoint=Vector2.new(.5,1); hotbar.BackgroundTransparency=.25; line(hotbar)
+local energy=label(hotbar,'AURA ENERGY —',UDim2.fromOffset(8,2),UDim2.fromOffset(194,13),Enum.Font.GothamBold,palette.teal); energy.TextSize=11
+local hp=label(hotbar,'HP —',UDim2.fromOffset(212,2),UDim2.fromOffset(198,13),Enum.Font.GothamBold,palette.red,Enum.TextXAlignment.Right); hp.TextSize=11
+local energyTrack=frame(hotbar,UDim2.fromOffset(8,16),UDim2.fromOffset(194,3),palette.line); energyTrack.ClipsDescendants=true
+local energyFill=frame(energyTrack,UDim2.fromScale(0,0),UDim2.fromScale(1,1),palette.teal)
+local healthTrack=frame(hotbar,UDim2.fromOffset(212,16),UDim2.fromOffset(198,3),palette.line); healthTrack.ClipsDescendants=true
+local healthFill=frame(healthTrack,UDim2.fromScale(0,0),UDim2.fromScale(1,1),palette.red)
+local hotkeys={Enum.KeyCode.One,Enum.KeyCode.Two,Enum.KeyCode.Three,Enum.KeyCode.Four,Enum.KeyCode.Five,Enum.KeyCode.Six,Enum.KeyCode.Seven}
+local hotIds={'Laser','Jaw','Charge','Stomp','Smash','Brow','Whip'}
+local hotButtons={}; local localCooldown={}; local holding=nil; local holdToken=nil; local nextLaser=0
+local short={Laser='LASER',Jaw='JAW',Charge='CHARGE',Stomp='STOMP',Shield='SHIELD',Smash='PUNCH',Brow='LOCK',Whip='GRAPPLE',Dodge='DODGE'}
+local function currentTier(slot)
+ local item=state and C.Items[state.equipped[slot]]; return item and item.tier or 0
+end
+local function rig()
+ local char=player.Character; local h=char and char:FindFirstChildOfClass('Humanoid'); local r=char and char:FindFirstChild('HumanoidRootPart')
+ return char,h,r
+end
+local function inCar()
+ local _,h=rig(); local seat=h and h.SeatPart; return seat and seat.Parent and seat.Parent:GetAttribute('MoggVehicle')==true
+end
+local fxRoot=W:FindFirstChild('MoggLocalCombatFX'); if fxRoot then fxRoot:Destroy() end
+fxRoot=new('Folder',{Name='MoggLocalCombatFX'},W)
+local fxCount=0
+local function fxPart(name,colour)
+ return new('Part',{Name=name,Anchored=true,CanCollide=false,CanTouch=false,CanQuery=false,CastShadow=false,Material=Enum.Material.Neon,Color=colour,Transparency=1,Size=Vector3.new(.1,.1,.1)},fxRoot)
+end
+local predicted={fxPart('LocalLaserLeft',palette.red),fxPart('LocalLaserRight',palette.red)}
+local function beam(part,a,b,width,col)
+ local delta=b-a; if delta.Magnitude<.05 then part.Transparency=1; return end
+ part.Color=col:Lerp(Color3.new(1,1,1),.38); part.Size=Vector3.new(width,width,delta.Magnitude); part.CFrame=CFrame.lookAt((a+b)/2,b); part.Transparency=0
+end
+local function eyeOrigin(head,side)
+ -- Read the actual equipped cosmetic rather than duplicating its position.
+ -- Both the local predicted beam and other players' beams use this function.
+ local char=head.Parent
+ local cosmetics=char and char:FindFirstChild('MoggCosmetics')
+ local core=cosmetics and cosmetics:FindFirstChild(side<0 and 'HunterEyeCoreLeft' or 'HunterEyeCoreRight')
+ if core and core:IsA('BasePart') then
+  return core.CFrame:PointToWorldSpace(Vector3.new(0,0,-core.Size.Z*.5-.015))
+ end
+ -- Starter eyes (no visible upgrade) and older server versions.
+ return head.CFrame:PointToWorldSpace(Vector3.new(side*head.Size.X*.23,head.Size.Y*.12,-head.Size.Z*.5-.17))
+end
+-- Native camera-facing beams add a wide colored halo without extra light sources.
+local halos={}
+for i=1,2 do
+ local a=fxPart('LaserOrigin'..i,palette.red); local b=fxPart('LaserEnd'..i,palette.red)
+ local aa=new('Attachment',{},a); local bb=new('Attachment',{},b)
+ local visual=new('Beam',{Attachment0=aa,Attachment1=bb,FaceCamera=true,LightEmission=1,LightInfluence=0,Segments=1,Width0=.65,Width1=.65,Transparency=NumberSequence.new(.2),Enabled=false},a)
+ halos[i]={a=a,b=b,beam=visual}
+end
+local function hideBeam() for i,p in ipairs(predicted) do p.Transparency=1; halos[i].beam.Enabled=false end end
+local aimParams=RaycastParams.new(); aimParams.FilterType=Enum.RaycastFilterType.Exclude; aimParams.RespectCanCollide=true; aimParams.IgnoreWater=true
+local aimCache={at=0,target=nil,locked=false}
+local function aimPoint()
+ local cam=W.CurrentCamera; if not cam then return Vector3.zero,false end
+ local vp=cam.ViewportSize; local cursor=UIS.MouseEnabled and UIS.MouseBehavior==Enum.MouseBehavior.Default and UIS:GetMouseLocation() or Vector2.new(vp.X*.5,vp.Y*.5)
+ local ray=cam:ViewportPointToRay(cursor.X,cursor.Y)
+ local char,_,r=rig(); local filter={fxRoot}; if char then filter[#filter+1]=char end
+ aimParams.FilterDescendantsInstances=filter
+ local result=W:Raycast(ray.Origin,ray.Direction*500,aimParams)
+ local point=result and result.Position or ray.Origin+ray.Direction*500
+ -- Raw aim updates every render frame; only the expensive candidate scan is throttled.
+ if r then
+  local head=char:FindFirstChild('Head') or r; local now=os.clock()
+  if now>=aimCache.at then
+   aimCache.at=now+.075; aimCache.target=nil
+   local best=math.huge
+   local function consider(target,ignore,police)
+    if not target then return end
+    local worldDistance=(target.Position-head.Position).Magnitude; if worldDistance>116 then return end
+    local screen,visible=cam:WorldToViewportPoint(target.Position); if not visible or screen.Z<=0 then return end
+    local distance=(Vector2.new(screen.X,screen.Y)-cursor).Magnitude
+    local limit=math.clamp(vp.Y*(police and .145 or .085),police and 70 or 35,police and 150 or 82)
+    if police and worldDistance<23 then limit=limit*1.35 end
+    if distance>limit then return end
+    local score=distance+(police and 0 or 20)+worldDistance*.12
+    if score>=best then return end
+    aimParams.FilterDescendantsInstances={char,fxRoot,ignore}
+    if not W:Raycast(head.Position,target.Position-head.Position,aimParams) then best=score; aimCache.target=target end
+   end
+   local actors=W:FindFirstChild('MoggGameplayNPCs')
+   if actors then for _,m in ipairs(actors:GetChildren()) do if m:GetAttribute('Police') and m:GetAttribute('MoggPoliceTarget')==player.UserId and not m:GetAttribute('Airborne') and (m:GetAttribute('Health') or 0)>0 then consider(m:FindFirstChild('Head'),m,true) end end end
+   local traffic=W:FindFirstChild('MoggTraffic')
+   if traffic and state and state.wanted>0 then for _,m in ipairs(traffic:GetChildren()) do if m:IsA('Model') and m:GetAttribute('MoggPoliceTarget')==player.UserId and (m:GetAttribute('MoggPoliceHealth') or 0)>0 then consider(m.PrimaryPart,m,true) end end end
+   for _,other in ipairs(Players:GetPlayers()) do if other~=player then local c=other.Character; local h=c and c:FindFirstChildOfClass('Humanoid'); local target=c and (c:FindFirstChild('Head') or c:FindFirstChild('HumanoidRootPart')); if h and h.Health>0 and target then consider(target,c,false) end end end
+  end
+  local target=aimCache.target
+  if target and target.Parent then
+   local owner=target.Parent
+   if not owner:GetAttribute('Airborne') and (owner:GetAttribute('Health') or owner:GetAttribute('MoggPoliceHealth') or 1)>0 then
+    aimParams.FilterDescendantsInstances={char,fxRoot,owner}
+    if not W:Raycast(head.Position,target.Position-head.Position,aimParams) then return target.Position,true,cursor end
+   end
+  end
+ end
+ return point,false,cursor
+end
+local function canCast(id)
+ local a=C.AbilityById[id]; local _,h=rig()
+ if not state or not a or not h or h.Health<=0 or menuKind or inCar() or os.clock()<captureUntil then return false end
+ local stat=combatStats[id]; return stat and stat.unlocked and state.energy>=stat.energy
+end
+local localActionUntil=0
+local function cast(id,point)
+ if not canCast(id) then return end
+ local a=C.AbilityById[id]; local now=os.clock(); if now<(localCooldown[id] or 0) or (a.kind~='dodge' and a.kind~='shield' and now<localActionUntil) then return end
+ local stat=combatStats[id]
+ localCooldown[id]=now+stat.cooldown; state.energy=math.max(0,state.energy-stat.energy)
+ if a.kind~='laser' then localActionUntil=now+.12 end
+ local aim=point or aimPoint()
+ if id=='Dodge' then
+  local _,h,r=rig(); if not r then return end
+  local direction=h.MoveDirection
+  if direction.Magnitude<.05 then direction=r.CFrame.LookVector end
+  aim=r.Position+direction*15
+ end
+ request:FireServer('Ability',id,aim)
+ return true
+end
+local function stopHolding() holding=nil; holdToken=nil; hideBeam() end
+local function startSlot(i,token)
+ local id=hotIds[i]; if id=='Laser' then
+  if canCast(id) then holding=id; holdToken=token; nextLaser=os.clock(); if cast(id) then nextLaser=localCooldown[id] end end
+ else cast(id) end
+end
+for i=1,#hotIds do
+ local b=button(hotbar,'',UDim2.fromOffset(7+(i-1)*58,24),UDim2.fromOffset(54,39),nil,palette.card); line(b)
+ local k=label(b,tostring(i),UDim2.fromOffset(3,1),UDim2.fromOffset(12,10),Enum.Font.GothamBold,palette.muted); k.TextSize=10
+ local title=label(b,short[hotIds[i]],UDim2.fromOffset(2,11),UDim2.new(1,-4,0,14),Enum.Font.GothamBold,palette.text,Enum.TextXAlignment.Center); title.TextSize=10
+ local info=label(b,'READY',UDim2.fromOffset(2,25),UDim2.new(1,-4,0,11),Enum.Font.GothamMedium,palette.teal,Enum.TextXAlignment.Center); info.TextSize=10
+ hotButtons[i]={button=b,title=title,info=info}
+ b.InputBegan:Connect(function(input)
+  if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then startSlot(i,input) end
+ end)
+ b.InputEnded:Connect(function(input) if holdToken==input then stopHolding() end end)
+end
+local dodgeHint=button(hotbar,'X  DODGE',UDim2.fromOffset(7,65),UDim2.fromOffset(199,15),function() cast('Dodge') end,palette.card); dodgeHint.TextSize=10
+local shieldHint=button(hotbar,'V  SHIELD',UDim2.fromOffset(212,65),UDim2.fromOffset(199,15),function() cast('Shield') end,palette.card); shieldHint.TextSize=10
+-- Scrollable shop/inventory panel. The server verifies all shop distances again.
+local modal=frame(gui,UDim2.fromScale(.5,.5),UDim2.fromOffset(620,476),palette.base); modal.AnchorPoint=Vector2.new(.5,.5); line(modal,palette.gold); modal.Visible=false; modal.ZIndex=10
+local modalTitle=label(modal,'INVENTORY',UDim2.fromOffset(17,12),UDim2.fromOffset(520,30),Enum.Font.GothamBlack,palette.text); modalTitle.TextSize=23; modalTitle.ZIndex=11
+local modalSub=label(modal,'',UDim2.fromOffset(17,47),UDim2.fromOffset(588,18),Enum.Font.GothamMedium,palette.muted); modalSub.TextSize=12; modalSub.ZIndex=11
+local list=new('ScrollingFrame',{Position=UDim2.fromOffset(14,79),Size=UDim2.new(1,-28,1,-93),BackgroundTransparency=1,BorderSizePixel=0,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollBarThickness=6,ScrollBarImageColor3=palette.gold,ClipsDescendants=true,ZIndex=11},modal)
+local layout=new('UIListLayout',{SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,6)},list)
+new('UIPadding',{PaddingRight=UDim.new(0,7),PaddingBottom=UDim.new(0,8)},list)
+local rowOrder=0; local signature=''; local renderMenu
+local function closeMenu() menuKind=nil; modal.Visible=false; signature=''; stopHolding() end
+local function openMenu(kind)
+ if os.clock()<captureUntil or (inCar() and (kind=='Inventory' or kind=='Abilities')) then return end
+ if menuKind==kind and modal.Visible then return end
+ stopHolding(); menuKind=kind; modal.Visible=true; signature=''; list.CanvasPosition=Vector2.zero; if renderMenu then renderMenu() end
+end
+local close=button(modal,'×',UDim2.new(1,-53,0,12),UDim2.fromOffset(39,34),closeMenu,palette.line); close.TextSize=22; close.ZIndex=12
+inventoryButton=button(hud,'I  BAG',UDim2.fromOffset(99,69),UDim2.fromOffset(49,17),function() if menuKind=='Inventory' then closeMenu() else openMenu('Inventory') end end,palette.line); inventoryButton.TextSize=10
+abilityButton=button(hud,'B  SKILL',UDim2.fromOffset(153,69),UDim2.fromOffset(50,17),function() if menuKind=='Abilities' then closeMenu() else openMenu('Abilities') end end,palette.line); abilityButton.TextSize=10
+local jobsButton=button(hud,'J  CITY JOBS',UDim2.fromOffset(9,110),UDim2.fromOffset(194,26),function()
+ if menuKind=='Jobs' then closeMenu() else openMenu('Jobs') end
+end,Color3.fromRGB(105,83,44)); jobsButton.TextSize=12
+local function clearRows()
+ for _,child in ipairs(list:GetChildren()) do if child:IsA('GuiObject') then child:Destroy() end end
+ rowOrder=0
+end
+local function row(height,col)
+ rowOrder=rowOrder+1
+ local r=frame(list,UDim2.new(),UDim2.new(1,-3,0,height or 62),col or palette.card); r.LayoutOrder=rowOrder; r.ZIndex=12
+ return r
+end
+local function section(text)
+ local r=row(26,palette.base); local t=label(r,text,UDim2.fromOffset(8,3),UDim2.new(1,-16,1,-6),Enum.Font.GothamBold,palette.gold); t.TextSize=12; t.ZIndex=13
+end
+local function infoRow(title,subtitle)
+ local r=row(68); local t=label(r,title,UDim2.fromOffset(10,7),UDim2.new(1,-20,0,21),Enum.Font.GothamBold,palette.text); t.TextSize=15; t.ZIndex=13
+ local u=label(r,subtitle,UDim2.fromOffset(10,29),UDim2.new(1,-20,0,30),Enum.Font.GothamMedium,palette.muted); u.TextSize=12; u.TextWrapped=true; u.TextTruncate=Enum.TextTruncate.None; u.ZIndex=13
+ return r
+end
+local function tx(action,id) request:FireServer(action,id or '') end
+local function itemRow(item,mode)
+ local r=row(76); local col=rarityColor(item.tier)
+ local stripe=frame(r,UDim2.fromOffset(0,0),UDim2.fromOffset(4,76),col); stripe.ZIndex=13
+ local name=label(r,item.name,UDim2.fromOffset(12,7),UDim2.new(1,-188,0,21),Enum.Font.GothamBold,palette.text); name.TextSize=15; name.ZIndex=13
+ local d=label(r,item.rarity:upper()..'  /  +'..item.bonus..' '..item.category..'  /  '..formatMoney(item.price),UDim2.fromOffset(12,32),UDim2.new(1,-188,0,19),Enum.Font.GothamMedium,col); d.TextSize=11; d.ZIndex=13
+ local perk=label(r,(item.slot=='Style' and 'Status / sponsorship income' or C.ItemPerk(item)),UDim2.fromOffset(12,52),UDim2.new(1,-180,0,18),Enum.Font.GothamMedium,palette.teal); perk.TextSize=11; perk.ZIndex=13
+ local owned=state.owned[item.id]; local equipped=state.equipped[item.slot]==item.id
+ local function b(text,x,width,fn,bg) local o=button(r,text,UDim2.new(1,-x,0,15),UDim2.fromOffset(width,33),fn,bg); o.ZIndex=13; return o end
+ if mode=='Inventory' then
+  if equipped then b('EQUIPPED',130,120,nil,palette.card) else b('EQUIP',130,120,function() tx('Equip',item.id) end,palette.line) end
+  if state.insured[item.id] then d.Text=d.Text..'  • INSURED' end
+ elseif mode=='Pawn' then b('SELL '..formatMoney(math.floor(item.price*.45)),150,140,function() tx('Sell',item.id) end,palette.line)
+ elseif mode=='Insurance' then
+  if state.insured[item.id] then b('INSURED',130,120,nil,palette.card) else b('INSURE '..formatMoney(math.max(80,math.floor(item.price*.22))),158,148,function() tx('Insure',item.id) end,palette.line) end
+ elseif owned then
+  b(equipped and 'EQUIPPED' or 'EQUIP',130,120,equipped and nil or function() tx('Equip',item.id) end,palette.card)
+ else
+  b('BUY',155,70,function() tx('Buy',item.id) end,Color3.fromRGB(47,93,81)); b('RAIDS',80,70,function() openMenu('Jobs') end,Color3.fromRGB(109,55,50))
+ end
+end
+local function makeSignature()
+ if not state then return '' end
+ local v={menuKind or '',tostring(state.mission),tostring(state.contract>0),state.job and state.job.id or '',tostring(state.raceBest or 0)}
+ for _,slot in ipairs(C.Slots) do
+  v[#v+1]=state.equipped[slot] or ''; for i=1,7 do local id=slot..'_'..i; v[#v+1]=(state.owned[id] and '1' or '0')..(state.insured[id] and '1' or '0') end
+ end
+ for _,id in ipairs(C.CarOrder) do v[#v+1]=state.cars[id] and '1' or '0'; for _,u in ipairs(C.UpgradeOrder) do v[#v+1]=state.tuning and state.tuning[id] and state.tuning[id][u] and '1' or '0' end end
+ for _,id in ipairs(hotIds) do v[#v+1]=id end
+ return table.concat(v,'|')
+end
+renderMenu=function()
+ if not menuKind or not state then return end
+ local sig=makeSignature(); if sig==signature then return end; signature=sig
+ local previous=list.CanvasPosition; clearRows()
+ local k=menuKind; local jobSite=k:match('^Jobs:(.+)$')
+ modalTitle.Text=jobSite and ((C.ShopNames[jobSite] or jobSite)..' JOBS') or k=='Inventory' and 'YOUR COSMETICS' or k=='Abilities' and 'SIGNATURE POWERS' or (C.ShopNames[k] or k)
+ modalSub.Text='CASH '..formatMoney(state.cash)..'   /   BANK '..formatMoney(state.bank)
+ if C.ShopNames[k] and k~='Jobs' then
+  local r=row(42); local b=button(r,'VIEW THIS SHOP JOBS',UDim2.fromOffset(8,5),UDim2.new(1,-16,0,32),function() openMenu('Jobs:'..k) end,palette.line); b.ZIndex=13
+ end
+ if k=='Inventory' then
+  for _,slot in ipairs(C.Slots) do
+   section(slot:upper())
+   for tier=7,1,-1 do local item=C.Items[slot..'_'..tier]; if state.owned[item.id] then itemRow(item,'Inventory') end end
+  end
+ elseif k=='Abilities' then
+  infoRow('ONE POWER PER BODY PART','All signature powers are available from Common. Rarity increases their strength, range or duration; Style boosts income rather than granting another attack.')
+  for _,a in ipairs(C.Abilities) do
+   local rr=row(81); local ab=combatStats[a.id] or C.AbilityStats(state,a.id)
+   local key=a.id=='Dodge' and 'X' or a.id=='Shield' and 'V' or '?'
+   for i,id in ipairs(hotIds) do if id==a.id then key=tostring(i) end end
+   local title=label(rr,'['..key..'] '..a.name,UDim2.fromOffset(10,6),UDim2.new(1,-20,0,20),Enum.Font.GothamBold,palette.text); title.TextSize=15; title.ZIndex=13
+   local desc=label(rr,a.description or a.name,UDim2.fromOffset(10,28),UDim2.new(1,-20,0,19),Enum.Font.GothamMedium,palette.muted); desc.TextSize=12; desc.ZIndex=13
+   local value=a.damage and ('DMG '..math.floor(ab.damage+.5)) or a.id=='Shield' and (math.floor(ab.shieldReduction*100+.5)..'% shield / '..string.format('%.1fs',ab.duration)) or 'Evade'
+   local details=label(rr,(a.universal and 'UTILITY' or a.slot..' T'..ab.tier)..'  /  '..value..'  /  '..ab.energy..' energy  /  '..string.format('%.2fs CD',ab.cooldown),UDim2.fromOffset(10,50),UDim2.new(1,-20,0,19),Enum.Font.GothamMedium,palette.teal); details.TextSize=11; details.ZIndex=13
+  end
+ elseif k=='Jobs' or jobSite then
+  infoRow('CITY JOBS','Start a contract at the corresponding business using [J]. One job at a time; follow the gold checkpoint. Rewards are credited only on completion.')
+  if state.job then infoRow('ACTIVE: '..state.job.name,'Use the job HUD to cancel or finish your current contract.') end
+  if (not jobSite or jobSite=='Auto') and (state.raceBest or 0)>0 then infoRow('PERSONAL RACE RECORD',string.format('%.2f seconds',state.raceBest/100)) end
+  local shown=0
+  for _,id in ipairs(C.JobOrder) do
+   local def=C.Jobs[id]; if jobSite and def.site~=jobSite then continue end; shown+=1; local rr=row(100)
+   local title=label(rr,def.name,UDim2.fromOffset(10,5),UDim2.new(1,-145,0,21),Enum.Font.GothamBold,palette.text); title.TextSize=15; title.ZIndex=13
+   local desc=label(rr,def.description,UDim2.fromOffset(10,26),UDim2.new(1,-145,0,42),Enum.Font.GothamMedium,palette.muted); desc.TextSize=12; desc.TextWrapped=true; desc.ZIndex=13
+   local reward=label(rr,C.ShopNames[def.site]..'  /  '..formatMoney(def.base)..' - '..formatMoney(def.max),UDim2.fromOffset(10,73),UDim2.new(1,-20,0,20),Enum.Font.GothamMedium,palette.gold); reward.TextSize=11; reward.ZIndex=13
+   local jobId=id
+   local b=button(rr,state.job and 'BUSY' or 'START',UDim2.new(1,-126,0,21),UDim2.fromOffset(115,34),not state.job and function() tx('JobStart',jobId); closeMenu() end or nil,palette.line); b.ZIndex=13
+  end
+  if shown==0 then infoRow('NO LOCAL CONTRACTS','This business does not offer jobs. Open CITY JOBS on the HUD for all contracts.') end
+ elseif k=='Auto' then
+  infoRow('GARAGE','Purchased and registered stolen vehicles count toward Status. Recall a vehicle onto an available nearby road.')
+  for _,id in ipairs(C.CarOrder) do
+   local v=C.Cars[id]; local rr=row(62)
+   local t=label(rr,id,UDim2.fromOffset(12,8),UDim2.new(1,-165,0,23),Enum.Font.GothamBold,palette.text); t.TextSize=16; t.ZIndex=13
+   local u=label(rr,'+'..v.status..' Status  /  '..formatMoney(v.price),UDim2.fromOffset(12,34),UDim2.new(1,-165,0,18),Enum.Font.GothamMedium,palette.gold); u.TextSize=12; u.ZIndex=13
+   local b=button(rr,state.cars[id] and 'RECALL' or 'BUY',UDim2.new(1,-140,0,14),UDim2.fromOffset(128,34),function() tx(state.cars[id] and 'Recall' or 'BuyCar',id) end,palette.line); b.ZIndex=13
+   if state.cars[id] then
+    for _,upgradeId in ipairs(C.UpgradeOrder) do
+     local u=C.Upgrades[upgradeId]; local installed=state.tuning and state.tuning[id] and state.tuning[id][upgradeId]
+     local ur=row(39); local name=label(ur,u.name..' / '..formatMoney(u.price),UDim2.fromOffset(10,4),UDim2.new(1,-140,0,30),Enum.Font.GothamMedium,palette.text); name.TextSize=12; name.ZIndex=13
+     local ub=button(ur,installed and 'INSTALLED' or 'INSTALL',UDim2.new(1,-124,0,4),UDim2.fromOffset(114,30),not installed and function() request:FireServer('Tune',id,upgradeId) end or nil,palette.line); ub.ZIndex=13
+    end
+   end
+  end
+ elseif k=='Bank' then
+  infoRow('AURA ACCOUNT','Your cash and bank balance both count toward Status. Bank deposits are not extra income.')
+  local rr=row(80); local field=new('TextBox',{PlaceholderText='Amount',Text='',ClearTextOnFocus=false,Position=UDim2.fromOffset(10,16),Size=UDim2.fromOffset(216,42),BackgroundColor3=palette.line,TextColor3=palette.text,PlaceholderColor3=palette.muted,Font=Enum.Font.GothamBold,TextSize=17,ZIndex=13},rr); rounded(field,5)
+  local a=button(rr,'DEPOSIT',UDim2.fromOffset(240,16),UDim2.fromOffset(145,42),function() tx('Deposit',field.Text) end,palette.line); a.ZIndex=13
+  local b=button(rr,'WITHDRAW',UDim2.fromOffset(395,16),UDim2.fromOffset(145,42),function() tx('Withdraw',field.Text) end,palette.line); b.ZIndex=13
+ elseif k=='Fight' then
+  infoRow('RECRUITMENT CHALLENGE','Start a voluntary Mogg Police pursuit. Fight or escape for 120 seconds. Ordinary police do not pay cash or drop cosmetics.')
+  local r=row(52); local b=button(r,'START CHALLENGE',UDim2.fromOffset(12,8),UDim2.new(1,-24,0,36),function() tx('Challenge','Challenge'); closeMenu() end,Color3.fromRGB(109,55,50)); b.ZIndex=13
+ elseif k=='Pawn' or k=='Insurance' then
+  infoRow(k=='Pawn' and 'TRADE YOUR LOOT' or 'PROTECT YOUR AURA',k=='Pawn' and 'Sell cosmetics for 45% of their original price.' or 'Insured cosmetics cannot be stolen in PvP. Starter equipment is already protected.')
+  for _,slot in ipairs(C.Slots) do for tier=7,2,-1 do local item=C.Items[slot..'_'..tier]; if state.owned[item.id] then itemRow(item,k) end end end
+ else
+  for _,slot in ipairs(C.Slots) do if C.SlotData[slot].shop==k then
+   section(slot:upper()); for tier=2,7 do itemRow(C.Items[slot..'_'..tier],k) end
+  end end
+ end
+ task.defer(function() if menuKind==k then list.CanvasPosition=previous end end)
+end
+scalable(hud,850,590); scalable(pursuit,900,570); scalable(hotbar,650,550); scalable(notice,540,500); scalable(modal,650,530); scaleGui()
+local capture=new('Frame',{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.fromRGB(9,12,16),BackgroundTransparency=.04,BorderSizePixel=0,Visible=false,Active=true,ZIndex=50},gui)
+local capTitle=label(capture,'RECRUITED',UDim2.fromScale(.08,.27),UDim2.fromScale(.84,.13),Enum.Font.GothamBlack,palette.gold,Enum.TextXAlignment.Center); capTitle.TextScaled=true; capTitle.ZIndex=51
+new('UITextSizeConstraint',{MaxTextSize=62},capTitle)
+local capBody=label(capture,'',UDim2.fromScale(.1,.43),UDim2.fromScale(.8,.17),Enum.Font.GothamMedium,palette.text,Enum.TextXAlignment.Center); capBody.TextWrapped=true; capBody.TextTruncate=Enum.TextTruncate.None; capBody.TextSize=21; capBody.ZIndex=51
+local capLoss=label(capture,'',UDim2.fromScale(.08,.62),UDim2.fromScale(.84,.19),Enum.Font.GothamBold,palette.red,Enum.TextXAlignment.Center); capLoss.TextWrapped=true; capLoss.TextTruncate=Enum.TextTruncate.None; capLoss.TextSize=17; capLoss.ZIndex=51
+local captureId
+local function showCapture(data)
+ if type(data)~='table' or data.id==captureId then return end
+ captureId=data.id; captureUntil=os.clock()+math.clamp(tonumber(data.remaining) or 6,1,20)
+ closeMenu(); stopHolding(); capture.Visible=true
+ capBody.Text='The Mogg Police forced you to star in a clinic advertisement. Your contract has been completed.'
+ local items=type(data.items)=='table' and data.items or {}
+ capLoss.Text='CONFISCATED: '..formatMoney(data.cash or 0)..'\n'..(#items>0 and table.concat(items,'  •  ') or 'No unprotected items lost')..'\nReturning to the city...'
+end
+-- Preview only: the server still advances the race strictly in order.
+local racePreviewColors={Color3.fromRGB(178,140,64),Color3.fromRGB(120,94,44)}
+local function upcomingRaceCheckpoint(j,offset)
+ if not j or j.id~='Race' or j.mode~='race' or type(j.course)~='table' or type(j.index)~='number' then return nil end
+ local index=j.index+offset
+ if index>(j.total or #j.course) then return nil end
+ local pos=j.course[index]
+ if typeof(pos)=='Vector3' then return pos,index end
+ return nil
+end
+local jobUI={}
+do
+ local panel=frame(gui,UDim2.fromOffset(12,201),UDim2.fromOffset(274,122),palette.base)
+ panel.AnchorPoint=Vector2.new(0,0); panel.BackgroundTransparency=.15; line(panel,palette.gold); panel.Visible=false
+ local heading=label(panel,'CITY JOB',UDim2.fromOffset(10,5),UDim2.fromOffset(195,21),Enum.Font.GothamBlack,palette.gold); heading.TextSize=14
+ local clockText=label(panel,'00:00',UDim2.fromOffset(204,5),UDim2.fromOffset(60,21),Enum.Font.GothamBold,palette.text,Enum.TextXAlignment.Right); clockText.TextSize=15
+ local objective=label(panel,'',UDim2.fromOffset(10,27),UDim2.fromOffset(254,39),Enum.Font.GothamBold,palette.text); objective.TextWrapped=true; objective.TextSize=13
+ local distance=label(panel,'',UDim2.fromOffset(10,68),UDim2.fromOffset(254,19),Enum.Font.GothamMedium,palette.teal); distance.TextSize=12
+ local cancel=button(panel,'CANCEL JOB',UDim2.fromOffset(10,90),UDim2.fromOffset(254,24),function() request:FireServer('JobCancel','') end,palette.line); cancel.TextSize=11
+ -- One shared input path for mouse, touch and keyboard. The server still judges the timing.
+ function jobUI.submitTiming()
+  local j=state and state.job
+  if not j or j.mode~='challenge' or not j.timingServer or inCar() or os.clock()<captureUntil or UIS:GetFocusedTextBox() then return false end
+  local now=os.clock()
+  local key=j.id..':'..tostring(j.index)..':'..tostring(j.round or 0)
+  if jobUI.lastTimingKey==key and now-(jobUI.lastTimingAt or 0)<.35 then return true end
+  jobUI.lastTimingKey=key; jobUI.lastTimingAt=now
+  request:FireServer('JobTiming',j.id); return true
+ end
+ local timingButton=button(panel,'Y / Z  TIMING',UDim2.fromOffset(10,118),UDim2.fromOffset(254,29),jobUI.submitTiming,palette.line); timingButton.Visible=false
+ -- Centered arcade circuit, with visible energy and a moving interference column.
+ local circuitPanel=frame(gui,UDim2.fromScale(.5,.5),UDim2.fromOffset(394,460),palette.base)
+ circuitPanel.AnchorPoint=Vector2.new(.5,.5); circuitPanel.ZIndex=24; circuitPanel.Visible=false; circuitPanel.Active=true
+ line(circuitPanel,palette.gold)
+ local circuitTitle=label(circuitPanel,'AURA ENERGY CIRCUIT',UDim2.fromOffset(12,9),UDim2.fromOffset(370,25),Enum.Font.GothamBlack,palette.gold,Enum.TextXAlignment.Center)
+ circuitTitle.TextSize=19; circuitTitle.ZIndex=25
+ local circuitInfo=label(circuitPanel,'',UDim2.fromOffset(12,38),UDim2.fromOffset(370,26),Enum.Font.GothamBold,palette.text,Enum.TextXAlignment.Center)
+ circuitInfo.TextSize=15; circuitInfo.ZIndex=25
+ local circuitHint=label(circuitPanel,'Click a tile to turn it 90 degrees.',UDim2.fromOffset(12,66),UDim2.fromOffset(370,21),Enum.Font.GothamMedium,palette.muted,Enum.TextXAlignment.Center)
+ circuitHint.TextSize=13; circuitHint.ZIndex=25
+ local boardFrame=frame(circuitPanel,UDim2.fromOffset(46,91),UDim2.fromOffset(302,302),Color3.fromRGB(15,21,26))
+ boardFrame.ZIndex=25
+ local sourceLabel=label(circuitPanel,'IN',UDim2.fromOffset(5,91),UDim2.fromOffset(37,34),Enum.Font.GothamBlack,palette.teal,Enum.TextXAlignment.Center)
+ sourceLabel.TextSize=14; sourceLabel.ZIndex=26
+ local exitLabel=label(circuitPanel,'OUT',UDim2.fromOffset(350,91),UDim2.fromOffset(40,34),Enum.Font.GothamBlack,palette.gold,Enum.TextXAlignment.Center)
+ exitLabel.TextSize=14; exitLabel.ZIndex=26
+ local scannerHint=label(circuitPanel,'Red tiles are temporarily blocked.',UDim2.fromOffset(10,397),UDim2.fromOffset(374,20),Enum.Font.GothamMedium,palette.red,Enum.TextXAlignment.Center)
+ scannerHint.TextSize=13; scannerHint.ZIndex=25
+ local circuitCancel=button(circuitPanel,'CANCEL JOB',UDim2.fromOffset(100,421),UDim2.fromOffset(194,28),function() request:FireServer('JobCancel','') end,palette.line)
+ circuitCancel.ZIndex=25; circuitCancel.Modal=true
+ scalable(circuitPanel,650,550)
+ local cells={}; local currentNonce=nil; local lastRev=nil; local lastColumn=nil
+ function jobUI.rotateTile(tile)
+  local j=state and state.job; local board=j and j.circuit
+  if not jobUI.circuitOpen or not board or inCar() or UIS:GetFocusedTextBox() or os.clock()<captureUntil then return end
+  if C.Circuit.scanner(board,W:GetServerTimeNow())==((tile-1)%board.size+1) then return end
+  local now=os.clock(); local pending=jobUI.pendingCircuit
+  if now-(jobUI.lastLockInput or -10)<.22 or (pending and pending.nonce==board.nonce and pending.rev==board.rev and now-pending.at<.7) then return end
+  jobUI.lastLockInput=now; jobUI.pendingCircuit={nonce=board.nonce,rev=board.rev,at=now}
+  request:FireServer('JobLock',j.id,{nonce=board.nonce,rev=board.rev,tile=tile})
+ end
+ local function drawCircuit(j,now,driving)
+  local _,h,r=rig(); local board=j and j.circuit
+  local active=board and r and h and h.Health>0 and not driving and now>=captureUntil and typeof(j.position)=='Vector3' and (Vector3.new(r.Position.X-j.position.X,0,r.Position.Z-j.position.Z)).Magnitude<=9 and math.abs(r.Position.Y-j.position.Y)<=7
+  active=not not active
+  if active and not jobUI.circuitOpen then if menuKind then closeMenu() end; stopHolding() end
+  jobUI.circuitOpen=active; circuitPanel.Visible=active
+  if not active then return end
+  local n=board.size; local size=302/n; local serverNow=W:GetServerTimeNow()
+  if currentNonce~=board.nonce then
+   currentNonce=board.nonce; lastRev=nil; lastColumn=nil; jobUI.pendingCircuit=nil
+   for _,cell in ipairs(cells) do cell.button:Destroy() end; table.clear(cells)
+   for i=1,n*n do
+    local index=i; local col=(i-1)%n; local row=math.floor((i-1)/n)
+    local tile=button(boardFrame,'',UDim2.fromOffset(col*size+1,row*size+1),UDim2.fromOffset(size-2,size-2),function() jobUI.rotateTile(index) end,palette.card)
+    tile.ZIndex=26; tile.AutoButtonColor=false
+    local arms={}
+    for d,rect in ipairs({{.43,0,.14,.5},{.5,.43,.5,.14},{.43,.5,.14,.5},{0,.43,.5,.14}}) do
+     arms[d]=new('Frame',{Position=UDim2.fromScale(rect[1],rect[2]),Size=UDim2.fromScale(rect[3],rect[4]),BackgroundColor3=palette.muted,BorderSizePixel=0,ZIndex=27,Active=false},tile)
+    end
+    local core=new('Frame',{Position=UDim2.fromScale(.39,.39),Size=UDim2.fromScale(.22,.22),BackgroundColor3=palette.muted,BorderSizePixel=0,ZIndex=28,Active=false},tile)
+    rounded(core,3); cells[i]={button=tile,arms=arms,core=core}
+   end
+   sourceLabel.Position=UDim2.fromOffset(5,91+(board.startRow-.5)*size-17)
+   exitLabel.Position=UDim2.fromOffset(350,91+(board.exitRow-.5)*size-17)
+  end
+  local blocked=C.Circuit.scanner(board,serverNow)
+  if lastRev~=board.rev or lastColumn~=blocked then
+   lastRev=board.rev; lastColumn=blocked
+   local powered,solved=C.Circuit.trace(board)
+   exitLabel.TextColor3=solved and palette.teal or palette.gold
+   for i,cell in ipairs(cells) do
+    local disabled=(i-1)%n+1==blocked
+    local col=powered[i] and Color3.fromRGB(105,245,181) or Color3.fromRGB(152,165,174)
+    cell.button.BackgroundColor3=disabled and Color3.fromRGB(102,39,45) or powered[i] and Color3.fromRGB(37,69,60) or palette.card
+    for d,arm in ipairs(cell.arms) do arm.Visible=bit32.band(board.masks[i],2^(d-1))~=0; arm.BackgroundColor3=col end
+    cell.core.BackgroundColor3=col
+   end
+  end
+  circuitInfo.Text=string.format('ROUND %d/%d  |  %.1fs',math.min((j.round or 0)+1,j.rounds or 1),j.rounds or 1,math.max(0,board.deadline-serverNow))
+  circuitInfo.TextColor3=board.deadline-serverNow<8 and palette.red or palette.text
+  scannerHint.Text=blocked and 'INTERFERENCE: wait for the red column to move.' or 'Connect IN to OUT. Green shows the powered route.'
+ end
+ local timingTrack=frame(panel,UDim2.fromOffset(10,151),UDim2.fromOffset(254,7),palette.line); timingTrack.Visible=false
+ local timingFill=frame(timingTrack,UDim2.fromScale(0,0),UDim2.fromScale(0,1),palette.gold)
+ scalable(panel,870,570); scaleGui()
+ local anchor=new('Part',{Name='JobWaypoint',Size=Vector3.new(.1,.1,.1),Transparency=1,Anchored=true,CanCollide=false,CanTouch=false,CanQuery=false,CastShadow=false},fxRoot)
+ local ring=new('Part',{Name='JobCheckpoint',Shape=Enum.PartType.Cylinder,Size=Vector3.new(.13,16,16),Transparency=1,Anchored=true,CanCollide=false,CanTouch=false,CanQuery=false,CastShadow=false,Material=Enum.Material.Neon,Color=palette.gold},fxRoot)
+ local lootCrate=new('Part',{Name='UnsecuredMissionLoot',Size=Vector3.new(2.2,1.3,1.5),Color=palette.gold,Material=Enum.Material.Metal,Transparency=1,Anchored=true,CanCollide=false,CanTouch=false,CanQuery=false,CastShadow=false},fxRoot)
+ local marker=new('BillboardGui',{Size=UDim2.fromOffset(170,51),AlwaysOnTop=true,MaxDistance=1600,Enabled=false},anchor)
+ local tag=label(marker,'▼ JOB',UDim2.new(),UDim2.fromScale(1,1),Enum.Font.GothamBlack,palette.gold,Enum.TextXAlignment.Center); tag.TextWrapped=true; tag.TextSize=17; tag.TextStrokeTransparency=.1
+ -- Two reusable previews, no physics and no extra checkpoint logic.
+ local previews={}
+ for i,col in ipairs(racePreviewColors) do
+  local p=new('Part',{Name='RacePreview'..i,Shape=Enum.PartType.Cylinder,Size=Vector3.new(.14,22,22),Transparency=1,Anchored=true,CanCollide=false,CanTouch=false,CanQuery=false,CastShadow=false,Material=Enum.Material.SmoothPlastic,Color=col},fxRoot)
+  local a=new('Part',{Name='RacePreviewAnchor'..i,Size=Vector3.new(.1,.1,.1),Transparency=1,Anchored=true,CanCollide=false,CanTouch=false,CanQuery=false,CastShadow=false},fxRoot)
+  local b=new('BillboardGui',{Size=UDim2.fromOffset(130,40),AlwaysOnTop=true,MaxDistance=1600,Enabled=false},a)
+  local t=label(b,'',UDim2.new(),UDim2.fromScale(1,1),Enum.Font.GothamBlack,col,Enum.TextXAlignment.Center); t.TextWrapped=true; t.TextSize=15; t.TextStrokeTransparency=.12
+  previews[i]={ring=p,anchor=a,marker=b,tag=t}
+ end
+ local function drawRacePreviews(j)
+  for i,v in ipairs(previews) do
+   local pos,index=upcomingRaceCheckpoint(j,i)
+   v.marker.Enabled=pos~=nil; v.ring.Transparency=pos and (i==1 and .45 or .58) or 1
+   if pos then
+    v.ring.CFrame=CFrame.new(pos+Vector3.new(0,.15,0))*CFrame.Angles(0,0,math.pi/2)
+    v.anchor.Position=pos+Vector3.new(0,5,0)
+    v.tag.Text='▼  '..(index==j.total and 'FINISH' or 'CHECKPOINT '..(index-1))
+   end
+  end
+ end
+ local arrow=label(panel,'',UDim2.fromOffset(10,68),UDim2.fromOffset(18,19),Enum.Font.GothamBlack,palette.gold,Enum.TextXAlignment.Center); arrow.TextSize=16
+ distance.Position=UDim2.fromOffset(33,68); distance.Size=UDim2.fromOffset(231,19)
+ -- A translucent race rival is a timed ghost, not another road traffic actor.
+ local ghost=new('Model',{Name='MoggRaceRivalGhost'},fxRoot); local ghostParts={}
+ local function ghostPiece(name,size,offset,col,shape)
+  local piece=new('Part',{Name=name,Size=size,Anchored=true,CanCollide=false,CanTouch=false,CanQuery=false,CastShadow=false,Transparency=1,Color=col,Material=Enum.Material.SmoothPlastic},ghost)
+  if shape then piece.Shape=shape end
+  ghostParts[#ghostParts+1]={piece=piece,offset=offset}
+  return piece
+ end
+ local body=ghostPiece('Body',Vector3.new(5.3,1.3,10),CFrame.new(0,0,0),Color3.fromRGB(164,125,236))
+ ghostPiece('Cabin',Vector3.new(4.3,1.2,4.1),CFrame.new(0,1.1,.4),Color3.fromRGB(58,69,101))
+ for _,x in ipairs({-2.45,2.45}) do for _,z in ipairs({-3.1,3.1}) do
+  ghostPiece('Wheel',Vector3.new(.64,1.75,1.75),CFrame.new(x,-.48,z),Color3.fromRGB(31,35,46),Enum.PartType.Cylinder)
+ end end
+ local ghostTag=new('BillboardGui',{Size=UDim2.fromOffset(128,26),StudsOffsetWorldSpace=Vector3.new(0,2.7,0),AlwaysOnTop=false,MaxDistance=170,Enabled=false},body)
+ local ghostLabel=label(ghostTag,'RIVAL GHOST',UDim2.new(),UDim2.fromScale(1,1),Enum.Font.GothamBlack,Color3.fromRGB(202,170,255),Enum.TextXAlignment.Center); ghostLabel.TextSize=13; ghostLabel.TextStrokeTransparency=.2
+ local function hideGhost()
+  ghostTag.Enabled=false; for _,v in ipairs(ghostParts) do v.piece.Transparency=1 end
+ end
+ local function drawGhost(j,now)
+  if not j or not j.course or #j.course<2 or not j.raceTime or not j.rivalTime then hideGhost(); return end
+  local elapsed=j.raceTime+math.max(0,now-lastStateAt); if elapsed>j.rivalTime+3 then hideGhost(); return end
+  local total=0; for i=2,#j.course do total=total+(j.course[i]-j.course[i-1]).Magnitude end
+  local dist=math.clamp(elapsed/j.rivalTime,0,1)*total
+  local from,to=j.course[1],j.course[2]
+  for i=2,#j.course do
+   from,to=j.course[i-1],j.course[i]; local length=(to-from).Magnitude
+   if dist<=length or i==#j.course then break end; dist=dist-length
+  end
+  local delta=to-from; local length=delta.Magnitude; if length<.01 then hideGhost(); return end
+  local at=from+delta*math.clamp(dist/length,0,1)+Vector3.new(0,1.45,0)
+  local direction=Vector3.new(delta.X,0,delta.Z); if direction.Magnitude<.01 then hideGhost(); return end
+  local cf=CFrame.lookAt(at,at+direction.Unit)
+  for _,v in ipairs(ghostParts) do v.piece.CFrame=cf*v.offset; v.piece.Transparency=.36 end; ghostTag.Enabled=true
+ end
+ -- Local waiting customer indicator at the taxi pickup (not a physical passenger seat).
+ local customer=new('Model',{Name='TaxiCustomer'},fxRoot); local customerParts={}
+ local function customerPiece(name,size,offset,col,shape)
+  local p=new('Part',{Name=name,Size=size,Anchored=true,CanCollide=false,CanTouch=false,CanQuery=false,CastShadow=false,Transparency=1,Color=col},customer)
+  if shape then p.Shape=shape end; customerParts[#customerParts+1]={p=p,offset=offset}; return p
+ end
+ local head=customerPiece('Head',Vector3.new(1,1,1),CFrame.new(0,3.6,0),Color3.fromRGB(220,180,144),Enum.PartType.Ball)
+ customerPiece('Torso',Vector3.new(1.3,1.45,.7),CFrame.new(0,2.35,0),Color3.fromRGB(99,153,132))
+ for _,side in ipairs({-1,1}) do
+  customerPiece('Leg',Vector3.new(.5,1.4,.62),CFrame.new(side*.34,.85,0),Color3.fromRGB(50,60,67))
+  customerPiece('Arm',Vector3.new(.35,1.3,.42),CFrame.new(side*.83,2.4,0),Color3.fromRGB(220,180,144))
+ end
+ local customerTag=new('BillboardGui',{Size=UDim2.fromOffset(130,24),StudsOffsetWorldSpace=Vector3.new(0,1.1,0),AlwaysOnTop=true,MaxDistance=85,Enabled=false},head)
+ local customerLabel=label(customerTag,'TAXI CUSTOMER',UDim2.new(),UDim2.fromScale(1,1),Enum.Font.GothamBold,palette.gold,Enum.TextXAlignment.Center); customerLabel.TextSize=13; customerLabel.TextStrokeTransparency=.15
+ local function drawCustomer(j)
+  local visible=j and j.id=='Taxi' and j.index%2==1 and typeof(j.position)=='Vector3'; customerTag.Enabled=not not visible
+  -- Offset the purely decorative marker from the center of the stopping circle.
+  for _,v in ipairs(customerParts) do
+   v.p.Transparency=visible and 0 or 1
+   if visible then v.p.CFrame=CFrame.new(j.position+Vector3.new(0,0,7))*v.offset end
+  end
+ end
+ function jobUI.render(now,driving)
+  local j=state and state.job
+  local visible=j and typeof(j.position)=='Vector3' and now>=captureUntil
+  panel.Visible=not not visible; marker.Enabled=not not visible; ring.Transparency=visible and .64 or 1
+  drawGhost(visible and j or nil,now); drawCustomer(visible and j or nil)
+  drawRacePreviews(visible and j or nil)
+  lootCrate.Transparency=visible and j.mode=='loot' and .12 or 1
+  if visible and j.mode=='loot' then lootCrate.CFrame=CFrame.new(j.position+Vector3.new(0,.65,0)) end
+  timingButton.Visible=not not (visible and j.mode=='challenge'); timingTrack.Visible=timingButton.Visible
+  panel.Size=UDim2.fromOffset(274,timingButton.Visible and 168 or 122)
+  drawCircuit(visible and j or nil,now,driving)
+  if not visible then return end
+  if timingButton.Visible then
+   local delta=j.timingServer and j.timingServer-W:GetServerTimeNow() or nil
+   local ready=delta and delta<=0 and delta>=-(j.window or 1.35)
+   timingButton.Text=ready and 'Y / Z  NOW!' or delta and delta>0 and string.format('WAIT  %.1fs',delta) or 'HOLD POSITION AT TARGET'
+   timingButton.BackgroundColor3=ready and Color3.fromRGB(66,128,80) or palette.line
+   timingFill.Size=UDim2.fromScale(delta and math.clamp(delta>0 and 1-delta/4 or 1+delta/(j.window or 1.35),0,1) or 0,1)
+  end
+  heading.Text=j.name; clockText.Text=timeText(j.remaining-(now-lastStateAt))
+  objective.Text=string.format('%d/%d  %s',j.index,j.total,j.objective)
+  if j.mode=='challenge' then objective.Text=objective.Text..'  '..(j.round or 0)..'/'..(j.rounds or 0) elseif j.mode=='lock' then objective.Text=objective.Text..'  '..(j.round or 0)..'/'..(j.rounds or 0) elseif j.mode=='escape' and not j.escaped then objective.Text='LOOT UNSECURED - ESCAPE POLICE FIRST' end
+  anchor.Position=j.position+Vector3.new(0,5,0)
+  local diameter=j.mode=='race' and 22 or j.mode=='carStop' and 20 or j.mode=='loot' and 14 or 17
+  ring.Size=Vector3.new(.14,diameter,diameter); ring.CFrame=CFrame.new(j.position+Vector3.new(0,.15,0))*CFrame.Angles(0,0,math.pi/2)
+  local _,h,r=rig(); if not r then distance.Text=''; return end
+  local at=r.Position; if driving and h.SeatPart and h.SeatPart.Parent.PrimaryPart then at=h.SeatPart.Parent.PrimaryPart.Position end
+  local d=(j.position-at).Magnitude; local cam=W.CurrentCamera; local delta=j.position-at
+  if cam and delta.Magnitude>1 then
+   local localDir=cam.CFrame:VectorToObjectSpace(delta.Unit)
+   local angle=math.atan2(localDir.X,-localDir.Z)
+   arrow.Text='↑'; arrow.Rotation=math.deg(angle)
+  else arrow.Text='•'; arrow.Rotation=0 end
+  local detail=j.hold and j.hold>0 and (j.holdProgress or 0)>0 and string.format('  /  HOLD %.1f/%.1fs',j.holdProgress,j.hold) or j.raceTime and string.format(' / %.1fs vs %ds',j.raceTime+(now-lastStateAt),j.rivalTime or 0) or ''
+  distance.Text=math.floor(d+.5)..' studs'..detail
+  tag.Text='▼  '..math.floor(d+.5)..' studs\n'..(j.mode=='race' and 'CHECKPOINT' or j.mode=='carStop' and 'STOP HERE' or 'JOB TARGET')
+ end
+end
+-- 1.4.5: Render a tiny static 3D city plan with a top-down camera. The
+-- ViewportFrame itself is rounded; no rotating/clipped GuiObject descendants.
+local minimap={}
+do
+ local panel=new('Frame',{Name='MoggMinimap',Position=UDim2.new(0,12,1,-18),AnchorPoint=Vector2.new(0,1),Size=UDim2.fromOffset(176,190),BackgroundTransparency=1,BorderSizePixel=0},gui)
+ local heading=label(panel,'CITY MAP',UDim2.fromOffset(13,2),UDim2.fromOffset(86,18),Enum.Font.GothamBlack,palette.text); heading.TextSize=12
+ local info=label(panel,'',UDim2.fromOffset(99,2),UDim2.fromOffset(40,18),Enum.Font.GothamBold,palette.blue,Enum.TextXAlignment.Right); info.TextSize=10
+ local toggle=button(panel,'−',UDim2.fromOffset(143,1),UDim2.fromOffset(20,19),nil,palette.line)
+ local mapSize=150
+ local mapClip=new('Frame',{Name='Radar',Position=UDim2.fromOffset(13,22),Size=UDim2.fromOffset(mapSize,mapSize),BackgroundColor3=Color3.fromRGB(46,56,54),BorderSizePixel=0},panel)
+ new('UICorner',{CornerRadius=UDim.new(.5,0)},mapClip)
+ new('UIStroke',{Color=Color3.fromRGB(105,119,119),Thickness=2,Transparency=.1},mapClip)
+ local viewport=new('ViewportFrame',{Name='CityPlan',Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.fromRGB(46,56,54),BackgroundTransparency=0,BorderSizePixel=0,Ambient=Color3.new(1,1,1),LightColor=Color3.new(0,0,0),ZIndex=2},mapClip)
+ new('UICorner',{CornerRadius=UDim.new(.5,0)},viewport)
+ local world=new('WorldModel',{Name='StaticPlan'},viewport)
+ local radarCamera=new('Camera',{Name='RadarCamera',FieldOfView=35},viewport)
+ viewport.CurrentCamera=radarCamera
+ local footer=label(panel,'+ CLINIC  G GYM  M MALL',UDim2.fromOffset(8,174),UDim2.fromOffset(160,14),Enum.Font.GothamBold,palette.muted,Enum.TextXAlignment.Center); footer.TextSize=9
+ scalable(panel,1000,650); scaleGui()
+ local expanded=true
+ local function registerRect(name,col,z,cx,cz,w,h,unusedHeading)
+  -- All rectangles are expressed in world X/Z dimensions; vertical streets
+  -- already have the narrow X dimension. Tiny height offsets avoid z-fighting.
+  local top=(z-3)*.035
+  new('Part',{Name=name,Size=Vector3.new(w,.08,h),CFrame=CFrame.new(cx,top-.04,cz),Color=col,Material=Enum.Material.SmoothPlastic,Anchored=true,CanCollide=false,CanTouch=false,CanQuery=false,CastShadow=false},world)
+ end
+ registerRect('Land',Color3.fromRGB(46,56,54),0,0,0,1800,1800)
+ registerRect('Water',Color3.fromRGB(41,75,98),1,0,-905,1800,1190)
+ -- Landmark / district masses.
+ local blockColor=Color3.fromRGB(68,78,76)
+ for _,b in ipairs({
+  {-347,-159,54,78,0},{-241,-159,74,78,0},{241,-159,74,78,0},{347,-159,54,78,0},
+  {-347,-61,54,78,0},{-241,-61,74,78,0},{241,-61,74,78,0},{347,-61,54,78,0},
+  {-347,56,54,68,0},{-241,56,74,68,0},{241,56,74,68,0},{347,56,54,68,0},
+  {-347,142,54,65,0},{-241,142,74,65,0},{241,142,74,65,0},{347,142,54,65,0},
+  {-347,225,54,60,0},{-241,225,74,60,0},{241,225,74,60,0},{347,225,54,60,0},
+  {0,142,350,56,0},{0,224,350,48,0},{0,-65,300,70,0},{0,65,300,70,0},
+  {0,-269,728,34,0}
+ }) do registerRect('Block',blockColor,2,table.unpack(b)) end
+ local roadColor=Color3.fromRGB(134,139,138)
+ for _,b in ipairs({
+  {0,0,600,38,0},{0,0,300,44,0},{-300,26,38,503,90},{300,26,38,503,90},
+  {0,-225,704,48,0},{0,278,600,38,0},{-190,26,24,503,90},{190,26,24,503,90},{0,185,380,24,0},
+  {-271,-110,162,14,0},{271,-110,162,14,0},{-271,100,162,14,0},{-271,185,162,14,0},{271,100,162,14,0},{271,185,162,14,0},
+  {0,-298,744,18,0}
+ }) do registerRect('Road',roadColor,3,table.unpack(b)) end
+
+ local center=Vector2.new(mapSize*.5,mapSize*.5)
+ local zoom=135; local yaw=0; local origin=nil
+ local function blip(name,col,size,text,zindex)
+  return new('TextLabel',{Name=name,AnchorPoint=Vector2.new(.5,.5),Size=UDim2.fromOffset(size,size),BackgroundTransparency=1,Text=text,TextColor3=col,TextStrokeTransparency=.1,Font=Enum.Font.GothamBlack,TextSize=size,ZIndex=zindex,Visible=false},mapClip)
+ end
+ local you=blip('Player',Color3.new(1,1,1),16,'▲',10)
+ local job=blip('Job',palette.gold,21,'◆',9)
+ local futureJobs={}
+ for i,col in ipairs(racePreviewColors) do futureJobs[i]=blip('RacePreviewBlip'..i,col,15-i*2,'◆',6) end
+ local north=blip('North',palette.text,12,'N',8)
+ local cops,places={},{}
+ local siteIcons={Tower={'T',palette.gold},Hotel={'H',palette.teal},Marina={'~',palette.blue},Clinic={'+' ,palette.teal},Gym={'G',palette.green},Mall={'M',palette.gold},Auto={'A',palette.text},Barber={'B',palette.blue},Bank={'$',palette.gold},Pawn={'$',palette.muted},Insurance={'I',palette.teal},Fight={'F',palette.red},Police={'P',palette.blue}}
+ local function project(pos)
+  local dx,dz=pos.X-origin.X,pos.Z-origin.Y
+  local c,s=math.cos(yaw),math.sin(yaw)
+  local scale=mapSize/(2*zoom)
+  return Vector2.new((dx*c+dz*s)*scale,(-dx*s+dz*c)*scale)
+ end
+ local function place(marker,pos,edge)
+  local delta=project(pos); local radius=mapSize*.5-marker.Size.X.Offset*.5-3
+  if delta.Magnitude>radius then
+   if not edge then marker.Visible=false; return end
+   delta=delta.Unit*radius
+  end
+  local screen=center+delta
+  marker.Position=UDim2.fromOffset(screen.X,screen.Y); marker.Visible=true
+ end
+ local function policeBody(m)
+  if not m:IsA('Model') or tonumber(m:GetAttribute('MoggPoliceTarget'))~=player.UserId then return nil end
+  local health=m:GetAttribute('MoggPoliceHealth')
+  if health~=nil and (tonumber(health) or 0)<=0 then return nil end
+  -- TrafficController 7.7 creates police as mode NPC, not Police.
+  local body=m.PrimaryPart or m:FindFirstChild('Body')
+  return body and body:IsA('BasePart') and body or nil
+ end
+ local scanTime=1
+ local function scan()
+  local traffic=W:FindFirstChild('MoggTraffic'); local seen={}
+  if traffic then for _,m in ipairs(traffic:GetChildren()) do
+   local body=policeBody(m)
+   if body then
+    local entry=cops[m]
+    if not entry then
+     local dot=new('Frame',{Name='Police',AnchorPoint=Vector2.new(.5,.5),Size=UDim2.fromOffset(9,9),BackgroundColor3=Color3.fromRGB(80,164,255),BorderSizePixel=0,ZIndex=7,Visible=false},mapClip)
+     new('UICorner',{CornerRadius=UDim.new(.5,0)},dot)
+     new('UIStroke',{Color=Color3.fromRGB(18,35,57),Thickness=1.5},dot)
+     entry={marker=dot,pos=body.Position}; cops[m]=entry
+    end
+    entry.body=body; seen[m]=true
+   end
+  end end
+  for m,v in pairs(cops) do if not seen[m] then v.marker:Destroy(); cops[m]=nil end end
+  local stations=W:FindFirstChild('MoggGameplayStations'); local siteSeen={}
+  if stations then for _,m in ipairs(stations:GetChildren()) do
+   local kind=m.Name:match('^(%w+)_Service$'); local icon=kind and siteIcons[kind]; local terminal=m:FindFirstChild('Terminal')
+   if icon and terminal and terminal:IsA('BasePart') then
+    local entry=places[m]
+    if not entry then entry={marker=blip(kind,icon[2],12,icon[1],5)}; places[m]=entry end
+    entry.pos=terminal.Position; siteSeen[m]=true
+   end
+  end end
+  for m,v in pairs(places) do if not siteSeen[m] then v.marker:Destroy(); places[m]=nil end end
+ end
+ local function reset()
+  origin=nil; scanTime=1; mapClip.Visible=false
+ end
+ toggle.Activated:Connect(function()
+  expanded=not expanded; mapClip.Visible=expanded; footer.Visible=expanded
+  panel.Size=UDim2.fromOffset(176,expanded and 190 or 26); toggle.Text=expanded and '−' or '+'
+  if not expanded then reset() end
+ end)
+ function minimap.render(dt,h,r,driving)
+  panel.Visible=os.clock()>=captureUntil
+  if not expanded or not panel.Visible then reset(); return end
+  local cam=W.CurrentCamera; local root=r; local car=nil
+  if driving and h and h.SeatPart and h.SeatPart.Parent then car=h.SeatPart.Parent; root=car.PrimaryPart or r end
+  if not root or not cam then reset(); return end
+  local f=cam.CFrame.LookVector
+  if f.X*f.X+f.Z*f.Z>.0001 then yaw=math.atan2(f.X,-f.Z) end
+  local at=root.Position; local target=Vector2.new(at.X,at.Z)
+  local velocity=root.AssemblyLinearVelocity
+  local speed=car and (tonumber(car:GetAttribute('Speed')) or Vector2.new(velocity.X,velocity.Z).Magnitude) or 0
+  local desired=135+math.clamp(math.abs(speed)/65,0,1)*145
+  local alpha=1-math.exp(-math.clamp(dt,0,.1)*22)
+  if not origin or (target-origin).Magnitude>75 then origin=target; zoom=desired
+  else origin=origin:Lerp(target,alpha); zoom=zoom+(desired-zoom)*(1-math.exp(-4*math.clamp(dt,0,.1))) end
+  -- Exactly the same projection is used for the camera and every blip.
+  local focus=Vector3.new(origin.X,0,origin.Y)
+  local height=zoom/math.tan(math.rad(radarCamera.FieldOfView*.5))
+  radarCamera.CFrame=CFrame.lookAt(focus+Vector3.new(0,height,0),focus,Vector3.new(math.sin(yaw),0,-math.cos(yaw)))
+  mapClip.Visible=true
+  place(you,at,true)
+  local facing=root.CFrame.LookVector; you.Rotation=math.deg(math.atan2(facing.X,-facing.Z)-yaw)
+  place(north,focus+Vector3.new(0,0,-10000),true)
+  local activeJob=state and state.job; job.Visible=false
+  if activeJob and typeof(activeJob.position)=='Vector3' then
+   place(job,activeJob.position,true); job.TextSize=19+2*math.sin(os.clock()*5)
+  end
+  -- Future checkpoints are only shown inside the map; the active one alone
+  -- gets the edge indicator so the driver cannot confuse their directions.
+  for i,b in ipairs(futureJobs) do
+   local pos=upcomingRaceCheckpoint(activeJob,i)
+   if pos then place(b,pos,false) else b.Visible=false end
+  end
+  -- Scan replicated actors at 5 Hz, then track their cached bodies each frame.
+  scanTime=scanTime+dt
+  if scanTime>=.2 then scanTime=0; scan() end
+  for _,v in pairs(places) do place(v.marker,v.pos,false) end
+  local count=0
+  for m,v in pairs(cops) do
+   if v.body and v.body.Parent and m.Parent and policeBody(m) then
+    local pos=v.body.Position
+    v.pos=(v.pos-pos).Magnitude>75 and pos or v.pos:Lerp(pos,alpha)
+    place(v.marker,v.pos,true); count=count+1
+   else v.marker.Visible=false end
+  end
+  heading.Text=count>0 and 'PURSUIT' or 'CITY MAP'
+  info.Text=count>0 and ('COPS '..count) or ''
+  footer.Text=job.Visible and ('JOB '..math.floor((activeJob.position-at).Magnitude+.5)..' studs') or '+ CLINIC  G GYM  M MALL'
+  footer.TextColor3=job.Visible and palette.gold or palette.muted
+ end
+ -- Run after Roblox's camera update, independently of combat and job HUD.
+ local binding='MoggMinimap_'..player.UserId
+ Run:UnbindFromRenderStep(binding)
+ Run:BindToRenderStep(binding,Enum.RenderPriority.Camera.Value+1,function(dt)
+  if not gui.Parent then Run:UnbindFromRenderStep(binding); return end
+  local _,h,r=rig(); minimap.render(dt,h,r,inCar())
+ end)
+end
+
+local function updateHud()
+ if not state then return end
+ jobsButton.Text=state.job and 'J  JOB ACTIVE' or 'J  CITY JOBS'
+ if state.capture then showCapture(state.capture) end
+ cash.Text=formatMoney(state.cash); level.Text='MOGG '..state.level
+ for _,pair in ipairs({{'STATUS','status'},{'PSL','psl'},{'APPEAL','appeal'}}) do local x=stats[pair[1]]; local value=state[pair[2]] or 0; x.val.Text=tostring(value)..'/100'; x.fill.Size=UDim2.fromScale(math.clamp(value/100,0,1),1) end
+ auraLabel.Text='AURA +'..state.aura
+ statusText.Text='Q Mog  •  G Shop  •  J Jobs'
+ pursuit.Visible=state.wanted>0
+ if state.wanted>0 then
+  star.Text=string.rep('★ ',state.wanted)..string.rep('☆ ',5-state.wanted)
+  pursuitTitle.Text='MOGG POLICE'; timer.Text=timeText(state.pursuit)
+ end
+ energy.Text='AURA ENERGY  '..math.floor(state.energy+.5)..'/100'; energyFill.Size=UDim2.fromScale(math.clamp(state.energy/100,0,1),1)
+ modalSub.Text='CASH '..formatMoney(state.cash)..'   /   BANK '..formatMoney(state.bank)
+ if menuKind then renderMenu() end
+end
+local function transient(kind,a,b,t,sourceId)
+ if fxCount>=42 or typeof(a)~='Vector3' or typeof(b)~='Vector3' then return end
+ if kind:sub(1,3)=='Job' then
+  local col=kind=='JobMiss' and palette.red or kind=='JobPhoto' and Color3.new(1,1,1) or kind=='JobLock' and palette.teal or kind=='JobCar' and Color3.fromRGB(90,180,255) or kind=='JobFitness' and palette.green or palette.gold
+  local p=fxPart(kind,col); fxCount+=1; p.Shape=kind=='JobDelivery' and Enum.PartType.Block or Enum.PartType.Ball; p.Size=kind=='JobDelivery' and Vector3.new(1.5,1.2,1.5) or Vector3.new(.6,.6,.6); p.CFrame=CFrame.new(b+Vector3.new(0,1.3,0)); p.Transparency=.25
+  local light=Instance.new('PointLight'); light.Color=col; light.Brightness=kind=='JobPhoto' and 6 or 2; light.Range=kind=='JobPhoto' and 18 or 9; light.Parent=p
+  Tween:Create(p,TweenInfo.new(.32),{Transparency=1,Size=kind=='JobDelivery' and Vector3.new(.2,.2,.2) or Vector3.new(5,5,5),Position=p.Position+Vector3.new(0,kind=='JobDelivery' and 2 or .2,0)}):Play(); Debris:AddItem(p,.4); task.delay(.45,function() fxCount=math.max(0,fxCount-1) end)
+  if kind=='JobPhoto' and sourceId==player.UserId then
+   local flash=new('Frame',{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(1,1,1),BackgroundTransparency=.62,BorderSizePixel=0,ZIndex=40},gui)
+   Tween:Create(flash,TweenInfo.new(.18),{BackgroundTransparency=1}):Play(); Debris:AddItem(flash,.25)
+  end
+  return
+ elseif kind=='TurretLaser' or kind=='TurretPulse' then
+  local p=fxPart(kind,kind=='TurretPulse' and Color3.fromRGB(255,154,65) or Color3.fromRGB(75,220,255)); fxCount+=1
+  beam(p,a,b,kind=='TurretPulse' and .7 or .24,p.Color); Debris:AddItem(p,.18); task.delay(.22,function() fxCount=math.max(0,fxCount-1) end); return
+ end
+ local col=(kind=='PoliceLaser' or kind=='PoliceWarn' or kind=='PoliceWarnRanged' or kind=='PoliceHit') and palette.red or kind=='Dodge' and palette.teal or kind=='Laser' and laserColor(t or 1) or rarityColor(t or 1)
+ if kind=='PoliceWarn' or kind=='PoliceWarnRanged' then
+  local p=fxPart('PoliceWarning',palette.red); fxCount=fxCount+1; p.Shape=Enum.PartType.Cylinder; p.CFrame=CFrame.new(a-Vector3.new(0,2.2,0))*CFrame.Angles(0,0,math.pi/2); p.Size=Vector3.new(.12,6,6); p.Transparency=.58
+  Tween:Create(p,TweenInfo.new(.68),{Size=Vector3.new(.12,11,11),Transparency=.85}):Play(); Debris:AddItem(p,.92); task.delay(1,function() fxCount=math.max(0,fxCount-1) end)
+  local marker=new('BillboardGui',{Size=UDim2.fromOffset(28,32),StudsOffsetWorldSpace=Vector3.new(0,3.5,0),AlwaysOnTop=false,MaxDistance=80},p); local text=label(marker,'!',UDim2.new(),UDim2.fromScale(1,1),Enum.Font.GothamBlack,palette.red,Enum.TextXAlignment.Center); text.TextSize=27; text.TextStrokeTransparency=.2
+  if kind=='PoliceWarnRanged' and fxCount<40 and (b-a).Magnitude>.1 then
+   local telegraph=fxPart('IncomingLaser',palette.red); fxCount=fxCount+1; beam(telegraph,a,b,.095,palette.red); telegraph.Color=palette.red; telegraph.Transparency=.4
+   Debris:AddItem(telegraph,.90); task.delay(1,function() fxCount=math.max(0,fxCount-1) end)
+  end
+ elseif kind=='Laser' and sourceId and fxCount<40 then
+  local source=Players:GetPlayerByUserId(sourceId); local head=source and source.Character and source.Character:FindFirstChild('Head')
+  for _,side in ipairs({-1,1}) do
+   local p=fxPart('LaserPulse',col); fxCount=fxCount+1; local from=head and eyeOrigin(head,side) or a+Vector3.new(side*.18,0,0)
+   beam(p,from,b,.24+(t or 1)*.035,col); Debris:AddItem(p,.22)
+   task.delay(.25,function() fxCount=math.max(0,fxCount-1) end)
+  end
+ elseif kind=='Laser' or kind=='PoliceLaser' or kind=='Dodge' or kind=='Charge' then
+  local p=fxPart('LaserPulse',col); fxCount=fxCount+1; beam(p,a,b,(kind=='Charge' or kind=='Dodge') and .7 or kind=='PoliceLaser' and .25 or .28+(t or 1)*.04,col); Debris:AddItem(p,.22)
+  task.delay(.25,function() fxCount=math.max(0,fxCount-1) end)
+ else
+  local p=fxPart(kind,col); fxCount=fxCount+1; p.Shape=Enum.PartType.Ball; p.Transparency=.55
+  local radius=kind=='Shield' and 5 or kind=='Mog' and 5 or kind=='Stomp' and (20*(1+.035*((t or 1)-1))) or 12
+  local center=kind=='Shield' and a or b
+  local endSize=Vector3.new(radius,radius,radius)
+  if kind=='Brow' then
+   p.CFrame=CFrame.new(b); p.Size=Vector3.new(4,4,4); endSize=Vector3.new(.3,.3,.3); p.Transparency=.38
+  elseif kind=='Whip' then
+   p.Shape=Enum.PartType.Cylinder; p.CFrame=CFrame.new(center-Vector3.new(0,1.3,0))*CFrame.Angles(0,0,math.pi/2); local diameter=34*(1+.035*((t or 1)-1)); p.Size=Vector3.new(.18,diameter,diameter); endSize=Vector3.new(.18,1,1)
+  elseif kind=='Stomp' then
+   p.Shape=Enum.PartType.Cylinder; p.CFrame=CFrame.new(center-Vector3.new(0,1.8,0))*CFrame.Angles(0,0,math.pi/2); p.Size=Vector3.new(.16,1,1); endSize=Vector3.new(.16,radius*2,radius*2)
+  elseif kind=='Jaw' then p.Shape=Enum.PartType.Block; p.CFrame=(b-a).Magnitude>.05 and CFrame.lookAt(center,center+(b-a).Unit) or CFrame.new(center); p.Size=Vector3.new(2,.6,.6); endSize=Vector3.new(9,3,4)
+  elseif kind=='Smash' then p.Shape=Enum.PartType.Ball; p.CFrame=CFrame.new(center); p.Size=Vector3.new(.7,.7,.7); endSize=Vector3.new(5,5,5)
+  else p.CFrame=CFrame.new(center); p.Size=Vector3.new(1,1,1) end
+  local tween=Tween:Create(p,TweenInfo.new(.3,Enum.EasingStyle.Quad,Enum.EasingDirection.Out),{Size=endSize,Transparency=1}); tween:Play(); Debris:AddItem(p,.36)
+  task.delay(.4,function() fxCount=math.max(0,fxCount-1) end)
+ end
+end
+local hitCount=0; local hitFlash=0
+local function damageNumber(pos,damage,defeated)
+ if typeof(pos)~='Vector3' or type(damage)~='number' then return end
+ hitFlash=os.clock()+.18
+ if hitCount>=16 then return end; hitCount=hitCount+1
+ local anchor=new('Part',{Name='DamageNumber',Size=Vector3.new(.1,.1,.1),Position=pos+Vector3.new(0,1,0),Transparency=1,Anchored=true,CanCollide=false,CanTouch=false,CanQuery=false},fxRoot)
+ local tag=new('BillboardGui',{Size=UDim2.fromOffset(75,30),AlwaysOnTop=false,MaxDistance=125},anchor)
+ local text=label(tag,defeated and 'KO!' or tostring(math.floor(damage+.5)),UDim2.new(),UDim2.fromScale(1,1),Enum.Font.GothamBlack,defeated and palette.gold or palette.text,Enum.TextXAlignment.Center); text.TextSize=defeated and 20 or 17; text.TextStrokeTransparency=.12
+ Tween:Create(anchor,TweenInfo.new(.65,Enum.EasingStyle.Quad,Enum.EasingDirection.Out),{Position=anchor.Position+Vector3.new(0,2,0)}):Play()
+ Tween:Create(text,TweenInfo.new(.25,Enum.EasingStyle.Linear,Enum.EasingDirection.Out,0,false,.38),{TextTransparency=1,TextStrokeTransparency=1}):Play()
+ Debris:AddItem(anchor,.68); task.delay(.7,function() hitCount=math.max(0,hitCount-1) end)
+end
+update.OnClientEvent:Connect(function(kind,a,b,c,d,e)
+ if kind=='State' and type(a)=='table' then
+  state=a; lastStateAt=os.clock(); combatPerks=C.Perks(state)
+  for _,ability in ipairs(C.Abilities) do combatStats[ability.id]=C.AbilityStats(state,ability.id) end
+  for id,remaining in pairs(state.cooldowns or {}) do if type(remaining)=='number' then localCooldown[id]=math.max(localCooldown[id] or 0,lastStateAt+remaining) end end
+  updateHud()
+ elseif kind=='Hit' then damageNumber(a,b,c)
+ elseif kind=='Captured' then showCapture(a)
+ elseif kind=='Notice' then notify(a)
+ elseif kind=='Shop' and type(a)=='string' then openMenu(a)
+ elseif kind=='FX' then if not (a=='Laser' and e==player.UserId and holding=='Laser' and predicted[1].Transparency<1) then transient(a,b,c,d,e) end
+ elseif kind=='Car' and typeof(a)=='Vector3' then
+  local marker=new('Part',{Name='GarageMarker',Size=Vector3.new(.1,.1,.1),Position=a+Vector3.new(0,4,0),Transparency=1,Anchored=true,CanCollide=false,CanTouch=false,CanQuery=false},fxRoot)
+  local billboard=new('BillboardGui',{Size=UDim2.fromOffset(140,32),AlwaysOnTop=true,MaxDistance=160},marker)
+  local text=label(billboard,'▼ YOUR CAR',UDim2.new(),UDim2.fromScale(1,1),Enum.Font.GothamBold,palette.gold,Enum.TextXAlignment.Center); text.TextStrokeTransparency=.25
+  Debris:AddItem(marker,25)
+ end
+end)
+-- High-priority binding catches the timing keys even if a GUI or the default
+-- control stack consumes the ordinary keyboard event. Z covers QWERTZ layouts.
+game:GetService('ContextActionService'):BindActionAtPriority('MoggJobTiming',function(_,inputState)
+ if UIS:GetFocusedTextBox() or os.clock()<captureUntil or inCar() then return Enum.ContextActionResult.Pass end
+ local j=state and state.job
+ if not j or j.mode~='challenge' or not j.timingServer then return Enum.ContextActionResult.Pass end
+ if inputState==Enum.UserInputState.Begin then jobUI.submitTiming() end
+ return Enum.ContextActionResult.Sink
+end,false,3001,Enum.KeyCode.Y,Enum.KeyCode.Z)
+UIS.InputBegan:Connect(function(input,processed)
+ if UIS:GetFocusedTextBox() or os.clock()<captureUntil then return end
+ if jobUI.circuitOpen then return end
+ if input.KeyCode==Enum.KeyCode.Y or input.KeyCode==Enum.KeyCode.Z then
+  if jobUI.submitTiming() then return end
+ end
+ if input.KeyCode==Enum.KeyCode.J and menuKind and C.ShopNames[menuKind] and menuKind~='Jobs' then openMenu('Jobs:'..menuKind); return end
+ if inCar() then
+  if input.KeyCode==Enum.KeyCode.J then
+   request:FireServer('OpenJobMenu',''); return
+  elseif input.KeyCode==Enum.KeyCode.G then
+   request:FireServer('OpenNearbyShop',''); return
+  end
+ end
+ if processed then return end
+ if input.UserInputType==Enum.UserInputType.MouseButton1 and not menuKind and not inCar() then
+  for i,id in ipairs(hotIds) do if id=='Laser' then startSlot(i,input); return end end
+ end
+ if input.KeyCode==Enum.KeyCode.I then if menuKind=='Inventory' then closeMenu() else openMenu('Inventory') end; return end
+ if input.KeyCode==Enum.KeyCode.B then if menuKind=='Abilities' then closeMenu() else openMenu('Abilities') end; return end
+ if input.KeyCode==Enum.KeyCode.J then request:FireServer('OpenJobMenu',''); return end
+ if input.KeyCode==Enum.KeyCode.Escape and menuKind then closeMenu(); return end
+ if menuKind or inCar() then return end
+ if input.KeyCode==Enum.KeyCode.X then cast('Dodge'); return elseif input.KeyCode==Enum.KeyCode.V then cast('Shield'); return end
+ for i,k in ipairs(hotkeys) do if input.KeyCode==k then startSlot(i,input); break end end
+end)
+UIS.InputEnded:Connect(function(input) if input==holdToken then stopHolding() end end)
+UIS.WindowFocusReleased:Connect(stopHolding)
+player.CharacterAdded:Connect(function() closeMenu(); stopHolding(); task.delay(.5,function() request:FireServer('Sync') end) end)
+-- The server owns NPC position/health. Only local limb posing is animated here.
+local vehicleHealth=frame(gui,UDim2.new(1,-12,0,48),UDim2.fromOffset(188,43),palette.base)
+vehicleHealth.Name='VehicleHealth'; vehicleHealth.AnchorPoint=Vector2.new(1,0); vehicleHealth.Visible=false; line(vehicleHealth)
+local vehicleHealthText=label(vehicleHealth,'VEHICLE',UDim2.fromOffset(9,3),UDim2.fromOffset(170,22),Enum.Font.GothamBold,palette.text); vehicleHealthText.TextSize=12
+local vehicleTrack=frame(vehicleHealth,UDim2.fromOffset(9,29),UDim2.fromOffset(170,6),palette.line); vehicleTrack.ClipsDescendants=true
+local vehicleFill=frame(vehicleTrack,UDim2.new(),UDim2.fromScale(1,1),palette.green)
+scalable(vehicleHealth,850,590); scaleGui()
+local function drawVehicleHealth(h,driving)
+ local seat=driving and h and h.SeatPart; local car=seat and seat.Parent
+ local maximum=car and tonumber(car:GetAttribute('MoggVehicleMaxHealth')) or nil
+ vehicleHealth.Visible=maximum~=nil and maximum>0 and not capture.Visible
+ if not vehicleHealth.Visible then return end
+ local value=math.clamp(tonumber(car:GetAttribute('MoggVehicleHealth')) or maximum,0,maximum)
+ local ratio=value/maximum
+ vehicleHealthText.Text='VEHICLE  '..math.ceil(value)..' / '..maximum
+ vehicleFill.Size=UDim2.fromScale(ratio,1)
+ vehicleFill.BackgroundColor3=ratio>.5 and palette.green or ratio>.25 and palette.gold or palette.red
+end
+local actorFolder=nil; local animElapsed=0; local hudElapsed=0; local syncElapsed=0
+local function animateNPCs()
+ actorFolder=W:FindFirstChild('MoggGameplayNPCs'); local cam=W.CurrentCamera; if not actorFolder or not cam then return end
+ local p=cam.CFrame.Position; local now=os.clock()
+ for _,m in ipairs(actorFolder:GetChildren()) do
+  local root=m:IsA('Model') and m.PrimaryPart
+  if root and (root.Position-p).Magnitude<105 and not m:GetAttribute('Airborne') then
+   local scale=root.Size.X/.2; local cf=root.CFrame; local phase=m:GetAttribute('Walking') and now*(m:GetAttribute('Police') and 12 or 9) or 0
+   for _,side in ipairs({-1,1}) do
+    local k=side<0 and 'L' or 'R'; local swing=math.sin(phase)*side*.28
+    local arm=m:FindFirstChild('Arm'..k); local leg=m:FindFirstChild('Leg'..k); local shoe=m:FindFirstChild('Shoe'..k)
+    if arm and leg and shoe then
+     arm.CFrame=cf*CFrame.new(side*.86*scale,3.10*scale,0)*CFrame.Angles(-swing,0,0)*CFrame.new(0,-.57*scale,0)
+     leg.CFrame=cf*CFrame.new(side*.31*scale,1.66*scale,0)*CFrame.Angles(swing,0,0)*CFrame.new(0,-.75*scale,0)
+     shoe.CFrame=cf*CFrame.new(side*.31*scale,1.66*scale,0)*CFrame.Angles(swing,0,0)*CFrame.new(0,-1.51*scale,-.13*scale)
+    end
+   end
+  end
+ end
+end
+-- Local procedural poses run after Animator, no external animation IDs.
+jobUI.posed={}
+Run.PreSimulation:Connect(function()
+ local j=state and state.job; local char,h,r=rig()
+ local mode=j and j.pose and r and (r.Position-j.position).Magnitude<12 and h and h.MoveDirection.Magnitude<.15 and not inCar() and j.mode or nil
+ local active={}
+ if mode and char then
+  for _,m in ipairs(char:GetDescendants()) do if m:IsA('Motor6D') then
+   local name=m.Name:lower():gsub(' ',''); local side=name:find('left') and -1 or 1; local cf=nil; local sway=math.sin(os.clock()*2.2)*.10
+   if name:find('shoulder') then
+    if mode=='challenge' then cf=CFrame.Angles(math.rad(side==1 and -32 or -10)+sway,0,math.rad(side*35)+sway)
+    elseif mode=='pose' then cf=CFrame.Angles(math.rad(j.id=='Strength' and -70 or -45)+sway,0,math.rad(side*(j.id=='Strength' and 65 or 43)))
+    elseif mode=='lock' or mode=='loot' then cf=CFrame.Angles(math.rad(-55),0,math.rad(side*12)) end
+   elseif name:find('elbow') and mode=='pose' and j.id=='Strength' then cf=CFrame.Angles(math.rad(-65)+sway,0,0)
+   elseif name=='waist' or name=='neck' then cf=CFrame.Angles(math.rad(mode=='lock' and 12 or -5),math.rad(mode=='challenge' and 10 or 0),0) end
+   if cf then m.Transform=cf; active[m]=true end
+  end end
+ end
+ for m in pairs(jobUI.posed) do if not active[m] and m.Parent then m.Transform=CFrame.identity end end
+ jobUI.posed=active
+end)
+Run.RenderStepped:Connect(function(dt)
+ local now=os.clock(); local char,h,r=rig(); local driving=inCar()
+ jobUI.render(now,driving)
+ drawVehicleHealth(h,driving)
+ if state and combatPerks then state.energy=math.min(100,state.energy+dt*combatPerks.regen) end
+ if driving and (menuKind=='Inventory' or menuKind=='Abilities') then closeMenu() end
+ if capture.Visible and now>=captureUntil then capture.Visible=false end
+ hotbar.Visible=not driving and not jobUI.circuitOpen and not capture.Visible; crosshair.Visible=not driving and not menuKind and not jobUI.circuitOpen and not capture.Visible and state~=nil
+ if holding and (not r or not h or h.Health<=0 or driving or menuKind or jobUI.circuitOpen or capture.Visible) then stopHolding() end
+ if crosshair.Visible then
+  local cam=W.CurrentCamera; if cam then local vp=cam.ViewportSize; local cursor=UIS.MouseEnabled and UIS.MouseBehavior==Enum.MouseBehavior.Default and UIS:GetMouseLocation() or Vector2.new(vp.X*.5,vp.Y*.5); crosshair.Position=UDim2.fromOffset(cursor.X,cursor.Y) end
+ end
+ if holding=='Laser' and r and canCast('Laser') then
+  local head=char:FindFirstChild('Head') or r; local aim,locked=aimPoint(); local direction=aim-head.Position; local t=currentTier('Eyes')
+  crosshair.TextColor3=now<hitFlash and palette.gold or locked and palette.green or palette.text
+  if direction.Magnitude>.01 then
+   local reach=combatStats.Laser.range; local d=direction.Unit
+   aimParams.FilterDescendantsInstances={char,fxRoot}
+   local hit=W:Raycast(head.Position,d*reach,aimParams); local endPoint=hit and hit.Position or head.Position+d*reach
+   for i,side in ipairs({-1,1}) do
+    local origin=eyeOrigin(head,side)
+    local col=laserColor(t); beam(predicted[i],origin,endPoint,.24+t*.035,col)
+    local v=halos[i]; v.a.Position=origin; v.b.Position=endPoint; v.beam.Color=ColorSequence.new(col); v.beam.Width0=.53+t*.055; v.beam.Width1=v.beam.Width0; v.beam.Enabled=(endPoint-origin).Magnitude>.1
+   end
+  else hideBeam() end
+  if now>=nextLaser and now>=(localCooldown.Laser or 0) then
+   if cast('Laser',aim) then nextLaser=localCooldown.Laser else nextLaser=now+.035 end
+  end
+ else hideBeam(); crosshair.TextColor3=now<hitFlash and palette.gold or aimCache.locked and palette.green or palette.text end
+ crosshair.Text=now<hitFlash and '×' or '+'
+ if notice.Visible and now>=noticeAt then notice.Visible=false end
+ hudElapsed=hudElapsed+dt; animElapsed=animElapsed+dt; syncElapsed=syncElapsed+dt
+ if hudElapsed>=.12 then
+  hudElapsed=0
+  local health=h and h.Health or 0; local max=h and math.max(1,h.MaxHealth) or 100; hp.Text='HP  '..math.ceil(health)..'/'..math.ceil(max); healthFill.Size=UDim2.fromScale(math.clamp(health/max,0,1),1)
+  if state then
+   energy.Text='AURA ENERGY  '..math.floor(state.energy+.5)..'/100'; energyFill.Size=UDim2.fromScale(math.clamp(state.energy/100,0,1),1)
+   if state.wanted>0 then timer.Text=timeText(state.pursuit-(now-lastStateAt)) elseif state.mission and state.contract>0 then timer.Text=timeText(state.contract-(now-lastStateAt)) end
+   local dodgeLeft=(localCooldown.Dodge or 0)-now; local shieldLeft=(localCooldown.Shield or 0)-now
+   local counterLeft=(state.counter or 0)-(now-lastStateAt)
+   dodgeHint.Text=counterLeft>0 and 'COUNTER  +25% DMG' or dodgeLeft>0 and string.format('X DODGE %.1fs',dodgeLeft) or 'X  DODGE READY'; dodgeHint.TextColor3=counterLeft>0 and palette.gold or palette.text
+   shieldHint.Text=shieldLeft>0 and string.format('V SHIELD %.1fs',shieldLeft) or 'V  SHIELD READY'
+   if not holding and crosshair.Visible then local _,locked=aimPoint(); aimCache.locked=locked end
+   for i,v in ipairs(hotButtons) do
+    local id=hotIds[i]; local a=C.AbilityById[id]; local t=currentTier(a.slot); local cool=(localCooldown[id] or 0)-now
+    v.title.Text=short[id]; v.title.TextColor3=t>=a.tier and rarityColor(t) or palette.muted
+    local affordable=state.energy>=a.energy
+    v.info.Text=t<a.tier and 'LOCKED' or cool>.06 and string.format('%.1fs',cool) or not affordable and 'LOW EN.' or 'READY'; v.info.TextColor3=t<a.tier and palette.muted or cool>.06 and palette.gold or not affordable and palette.red or palette.teal
+   end
+  end
+ end
+ if animElapsed>=1/12 then animElapsed=0; animateNPCs() end
+ if syncElapsed>=2 then
+  syncElapsed=0
+  if not state or now-lastStateAt>4 then
+   request:FireServer('Sync')
+   statusText.Text='PROFILE: '..tostring(player:GetAttribute('MoggProfileStatus') or 'Waiting for server')
+  end
+ end
+end)
+boot:Destroy()
+gui:SetAttribute('GameplayHUDReady',true)
+request:FireServer('Sync')
+notify('Q Mog  •  I Bag  •  1–7 Combat  •  X Dodge  •  V Shield  •  LMB Laser')
+print('[Mogg 1.6] Gameplay HUD ready')
