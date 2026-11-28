@@ -8,7 +8,7 @@ local Run=game:GetService('RunService')
 local DS=game:GetService('DataStoreService')
 local PFS=game:GetService('PathfindingService')
 local Http=game:GetService('HttpService')
-print('[Mogg 1.7] Server boot')
+print('[Mogg 1.7.1] Server boot')
 RS:SetAttribute('MoggGameplayBoot','Server starting')
 local function builtinConfig()
 	-- ReplicatedStorage / MoggConfig (ModuleScript)
@@ -184,8 +184,8 @@ local function loadConfig()
 	if module and module:IsA('ModuleScript') then
 		local ok,value=pcall(require,module)
 		if ok and type(value)=='table' and value.Version=='1.6' and type(value.Circuit)=='table' and type(value.Starter)=='function' and type(value.Stats)=='function' then return value end
-		warn('[Mogg 1.7] MoggConfig could not be loaded:',tostring(value))
-	else warn('[Mogg 1.7] MoggConfig missing or wrong instance type') end
+		warn('[Mogg 1.7.1] MoggConfig could not be loaded:',tostring(value))
+	else warn('[Mogg 1.7.1] MoggConfig missing or wrong instance type') end
 	-- Local copy of exactly the same configuration. No client-authoritative state.
 	return builtinConfig()
 end
@@ -1473,19 +1473,19 @@ local function rebuildRoutes()
 	if #nextRoutes==0 then return false end
 	routes=nextRoutes; routeKeys=keys
 	remotes:SetAttribute('RouteCount',#routes)
-	print('[Mogg 1.7] Sidewalk parts:',#surfaces,'Shared routes:',#routes)
+	print('[Mogg 1.7.1] Sidewalk parts:',#surfaces,'Shared routes:',#routes)
 	return true
 end
 local skins={Color3.fromRGB(227,184,145),Color3.fromRGB(181,132,88),Color3.fromRGB(112,77,54),Color3.fromRGB(240,205,172)}
 local shirts={Color3.fromRGB(104,77,59),Color3.fromRGB(67,94,100),Color3.fromRGB(169,152,112),Color3.fromRGB(82,88,69),Color3.fromRGB(60,64,76),Color3.fromRGB(197,193,179)}
 -- Roles have fixed archetype stats, not equipment-based scaling.
 local PoliceRoles={
-	Recruiter={name='RECRUITER',hp=70,speed=16,range=8,stand=5,damage=8,windup=.8,interval=2.2,kind='melee',radius=4,scale=1,color=Color3.fromRGB(39,70,111)},
-	Hunter={name='HUNTER',hp=88,speed=15,range=43,stand=23,damage=12,windup=.95,interval=2.7,kind='laser',radius=3.6,scale=1,color=Color3.fromRGB(40,102,151)},
-	Sprinter={name='SPRINTER',hp=72,speed=25,range=12,stand=5,damage=13,windup=.65,interval=2.1,kind='rush',radius=4.5,scale=.96,color=Color3.fromRGB(36,133,126)},
-	Juggernaut={name='JUGGERNAUT',hp=190,speed=11,range=13,stand=7,damage=27,windup=1.15,interval=3.1,kind='area',radius=9,scale=1.28,color=Color3.fromRGB(91,70,57)},
-	Disruptor={name='DISRUPTOR',hp=95,speed=17,range=27,stand=14,damage=6,windup=1.05,interval=4.2,kind='disrupt',radius=7,scale=1.03,color=Color3.fromRGB(112,65,161)},
-	Commander={name='GIGACHAD COMMANDER',hp=280,speed=17,range=44,stand=15,damage=24,windup=1.2,interval=3.1,kind='commander',radius=10,scale=1.36,color=Color3.fromRGB(121,49,65)}
+	Recruiter={name='RECRUITER',hp=70,speed=20,range=10,stand=4.5,damage=11,windup=.65,interval=1.65,kind='melee',radius=6,scale=1,color=Color3.fromRGB(39,70,111)},
+	Hunter={name='HUNTER',hp=88,speed=19,range=48,stand=23,damage=15,windup=.8,interval=2.2,kind='laser',radius=4.8,scale=1,color=Color3.fromRGB(40,102,151)},
+	Sprinter={name='SPRINTER',hp=72,speed=28,range=14,stand=4.5,damage=17,windup=.62,interval=1.75,kind='rush',radius=6.5,scale=.96,color=Color3.fromRGB(36,133,126)},
+	Juggernaut={name='JUGGERNAUT',hp=190,speed=14,range=17,stand=8,damage=27,windup=.95,interval=2.7,kind='area',radius=10,scale=1.28,color=Color3.fromRGB(91,70,57)},
+	Disruptor={name='DISRUPTOR',hp=95,speed=20,range=31,stand=14,damage=8,windup=.9,interval=3.6,kind='disrupt',radius=8.5,scale=1.03,color=Color3.fromRGB(112,65,161)},
+	Commander={name='GIGACHAD COMMANDER',hp=280,speed=21,range=49,stand=15,damage=24,windup=.95,interval=2.6,kind='commander',radius=11,scale=1.36,color=Color3.fromRGB(121,49,65)}
 }
 local mogCivilian -- forward declaration for prompt callback
 local function createNPC(at,route,owner,level,roleId)
@@ -1679,7 +1679,8 @@ local function playerDamage(attacker,victim,damage,knockDir,knock,slow)
 		-- Preserve recent contribution during nonlethal police hits; police finishing blows never pay a bounty.
 		if actual>=h.Health then vs.lastHit=nil end
 	end
-	h:TakeDamage(actual)
+	local before=h.Health; h:TakeDamage(actual)
+	if not attacker and h.Health<before and victim.Parent==Players then update:FireClient(victim,'PoliceDamage',before-h.Health) end
 	if attacker and attacker.Parent==Players then update:FireClient(attacker,'Hit',r.Position,actual,h.Health<=0) end
 	if not carFor(h) then
 		if knock and knock>0 and knockDir then r.AssemblyLinearVelocity=r.AssemblyLinearVelocity+unit(flat(knockDir))*math.min(knock,32)*perks.knockResist+Vector3.new(0,5,0) end
@@ -1942,7 +1943,7 @@ local function playerAdded(p)
 	local ok,d,persist=pcall(load,p)
 	loading[p]=nil
 	if not ok then
-		warn('[Mogg 1.7] Profile load error for',p.UserId,tostring(d))
+		warn('[Mogg 1.7.1] Profile load error for',p.UserId,tostring(d))
 		if Run:IsStudio() then d,persist=C.Starter(),false else d=nil end
 	end
 	if not d then p:SetAttribute('MoggProfileStatus','Load failed') end
@@ -1956,14 +1957,14 @@ local function playerAdded(p)
 	local s={d=d,persist=persist,aura=0,energy=100,wanted=0,pursuitEnd=0,mission=d.mission==true,cooldowns={},lastSave=clock(),tokens=24,tokenAt=clock(),spawnProtect=clock()+8}
 	if p.Parent~=Players then save(p,s,true); return end
 	if pendingCapture then s.capture=pendingCapture; s.captureUntil=clock()+6 end
-	states[p]=s; p:SetAttribute('MoggProfileStatus','Ready'); print('[Mogg 1.7] Profile ready:',p.Name); setLeader(p,s)
+	states[p]=s; p:SetAttribute('MoggProfileStatus','Ready'); print('[Mogg 1.7.1] Profile ready:',p.Name); setLeader(p,s)
 	p.CharacterAdded:Connect(function(char) onCharacter(p,s,char) end)
 	if p.Character then task.spawn(onCharacter,p,s,p.Character) end
 	changed(p,s)
 end
 local function startPlayer(p)
 	local ok,err=xpcall(function() playerAdded(p) end,debug.traceback)
-	if not ok then loading[p]=nil; p:SetAttribute('MoggProfileStatus','Initialization error'); warn('[Mogg 1.7] Player initialization:',err) end
+	if not ok then loading[p]=nil; p:SetAttribute('MoggProfileStatus','Initialization error'); warn('[Mogg 1.7.1] Player initialization:',err) end
 end
 Players.PlayerAdded:Connect(startPlayer)
 for _,p in ipairs(Players:GetPlayers()) do task.spawn(startPlayer,p) end
@@ -1991,6 +1992,22 @@ local function pathTo(n,target)
 		jobs=math.max(0,jobs-1)
 	end)
 end
+-- Predict ordinary movement only for a short, bounded lead. Never track after lock.
+local function policeLead(r,target,seconds)
+	local v=flat(r.AssemblyLinearVelocity)
+	if v.Magnitude>24 then v=v.Unit*24 end
+	return target+v*seconds
+end
+-- Move during melee windup, with the same ground and obstacle checks as pursuit.
+local function policeLunge(n,goal,dt,speed,ignore)
+	local delta=flat(goal-n.pos); local d=delta.Magnitude
+	if d<2.6 then return end
+	local dir=delta.Unit; local step=math.min(speed*dt,d-2.6)
+	local from=n.pos+Vector3.new(0,2.4*n.scale,0)
+	if not lineClear(from,from+dir*(step+1),ignore) then return end
+	local nextPos=n.pos+dir*step; local y=floorAt(nextPos)
+	if y and math.abs(y-n.pos.Y)<=2.5 then n.pos=Vector3.new(nextPos.X,y,nextPos.Z); n.dir=dir end
+end
 local function policeStep(n,dt)
 	local owner=n.owner; local s=states[owner]; local char,h,r=rig(owner)
 	if not s or s.wanted==0 or clock()>=(s.pursuitEnd or 0) or not r or s.closing then destroyNPC(n); return end
@@ -2001,27 +2018,56 @@ local function policeStep(n,dt)
 	local clear=lineClear(from,targetCenter,excludes(nil,owner)); local now=clock()
 	local attackRange=role.range
 	if now<(n.staggerUntil or 0) then pose(n,0); return end
-	local inRange=clear and dist<attackRange and math.abs(target.Y-n.pos.Y)<12 and now>=math.max(s.spawnProtect or 0,s.vehicleExitGrace or 0)
+	local ignore=excludes(nil,owner)
+	local protected=now<math.max(s.spawnProtect or 0,s.vehicleExitGrace or 0)
+	local inRange=clear and dist<attackRange and math.abs(target.Y-n.pos.Y)<12 and not protected
 	if n.windupAt then
-		-- Keep the warning locked in world space; the player can actually evade it.
-		n.dir=unit(flat((n.windupTarget or targetCenter)-n.pos)); pose(n,0)
+		local kind=n.windupKind or role.kind; local radius=n.windupRadius or role.radius
+		local closeAttack=kind=='melee' or kind=='rush'
+		local locked=n.windupTarget
+		-- Pursue during the tell, then commit to the announced strike.
+		if closeAttack and not protected then
+			local goal=locked or policeLead(r,targetCenter,.15)
+			policeLunge(n,goal,dt,role.speed+(kind=='rush' and 7 or 3),ignore)
+		end
+		if not locked then
+			n.dir=unit(flat(targetCenter-n.pos)); pose(n,closeAttack and now*12 or 0)
+			if now<n.windupAt then return end
+			local delay=closeAttack and .25 or .34
+			locked=carFor(h) and targetCenter or policeLead(r,targetCenter,delay)
+			local lockOrigin=n.pos+Vector3.new(0,2.4*n.scale,0)
+			-- A prediction must not extend through a wall.
+			if not lineClear(lockOrigin,locked,ignore) then locked=targetCenter end
+			n.windupTarget=locked; n.windupAt=now+delay
+			s.nextPoliceWindup=math.max(s.nextPoliceWindup or 0,n.windupAt+.08)
+			effect(kind=='laser' and 'PoliceAimLock' or kind=='disrupt' and 'PoliceDisruptLock' or 'PoliceAreaLock',lockOrigin,locked,radius)
+			return
+		end
+		n.dir=unit(flat(locked-n.pos)); pose(n,closeAttack and now*12 or 0)
 		if now<n.windupAt then return end
-		local warned=n.windupTarget or targetCenter; local kind=n.windupKind or role.kind; local radius=n.windupRadius or role.radius
 		n.windupAt=nil; n.windupTarget=nil; n.model:SetAttribute('Windup',false); n.attackAt=now+role.interval
-		if inRange and now>=(s.nextPoliceStrike or 0) then
-			s.nextPoliceStrike=now+math.max(.68,1.05-s.wanted*.07)
-			local damage=role.damage+(n.level-1)*1.45
+		local strikeFrom=n.pos+Vector3.new(0,2.4*n.scale,0)
+		local strikeDist=flat(targetCenter-n.pos).Magnitude
+		local canStrike=not protected and strikeDist<=attackRange+2 and math.abs(targetCenter.Y-n.pos.Y)<10
+			and lineClear(strikeFrom,targetCenter,ignore) and lineClear(strikeFrom,locked,ignore)
+		if canStrike and now>=(s.nextPoliceStrike or 0) then
+			local damage=role.damage+(n.level-1)*1.8
 			local hit
-			if kind=='laser' then hit=inWarningLine(from,warned,targetCenter,radius)
-			else hit=flat(targetCenter-warned).Magnitude<=radius and math.abs(targetCenter.Y-warned.Y)<7 end
+			if kind=='laser' then
+				hit=inWarningLine(strikeFrom,locked,targetCenter,radius)
+			else
+				hit=flat(targetCenter-locked).Magnitude<=radius and math.abs(targetCenter.Y-locked.Y)<7
+				if closeAttack then hit=hit and strikeDist<=radius+2.5 end
+			end
 			if hit then
-				local applied=playerDamage(nil,owner,damage,delta,(kind=='area' and 23 or kind=='rush' and 16 or 0))
+				s.nextPoliceStrike=now+math.max(.36,.68-s.wanted*.045)
+				local applied=playerDamage(nil,owner,damage,delta,(kind=='area' and 17 or kind=='rush' and 10 or 0))
 				if applied and kind=='disrupt' and not carFor(h) and h.Health>0 then
 					s.energy=math.max(0,s.energy-22); s.disruptedUntil=now+1.8
 					message(owner,'AURA DISRUPTED! Dodge and shield still work.'); send(owner,s)
 				end
 			end
-			effect(kind=='laser' and 'PoliceLaser' or kind=='disrupt' and 'PoliceDisruptHit' or kind=='area' and 'PoliceAreaHit' or 'PoliceHit',from,warned,(kind=='area' or kind=='disrupt') and radius or n.level)
+			effect(kind=='laser' and 'PoliceLaser' or kind=='disrupt' and 'PoliceDisruptHit' or 'PoliceAreaHit',strikeFrom,locked,kind=='laser' and n.level or radius)
 		end
 		return
 	end
@@ -2029,15 +2075,18 @@ local function policeStep(n,dt)
 		local kind=role.kind; local radius=role.radius
 		if kind=='commander' then
 			n.attackCycle=(n.attackCycle or 0)+1
-			kind=(n.attackCycle%2==1 or dist>21) and 'laser' or 'area'; radius=kind=='laser' and 4.5 or 10
+			kind=(n.attackCycle%2==1 or dist>21) and 'laser' or 'area'; radius=kind=='laser' and 5.2 or 11
 		end
-		s.nextPoliceWindup=now+role.windup+.12; n.windupAt=now+role.windup; n.windupTarget=targetCenter; n.windupKind=kind; n.windupRadius=radius; n.dir=unit(delta)
+		local trackingTime=math.max(.25,role.windup-.30)
+		s.nextPoliceWindup=now+role.windup+.18; n.windupAt=now+trackingTime; n.windupTarget=nil; n.windupKind=kind; n.windupRadius=radius; n.dir=unit(delta)
 		n.model:SetAttribute('Windup',true); n.model:SetAttribute('AttackKind',kind)
-		effect(kind=='laser' and 'PoliceWarnRanged' or kind=='disrupt' and 'PoliceDisruptWarn' or 'PoliceAreaWarn',from,targetCenter,radius)
+		effect('PoliceWarn',from,targetCenter,n.level)
 		pose(n,0); return
 	end
 	local wantedDistance=role.stand
 	local direction=unit(delta)
+	-- Cut off ordinary movement instead of following the player's previous position.
+	if clear and not carFor(h) and dist>10 and (n.roleId=='Sprinter' or n.roleId=='Recruiter') then direction=unit(flat(policeLead(r,target,.35)-n.pos)) end
 	-- Fast units circle; ranged units try to back away from close attackers.
 	local strafing=false
 	if clear and dist<wantedDistance then
@@ -2050,7 +2099,7 @@ local function policeStep(n,dt)
 		if wp and (flat(wp.Position-n.pos)).Magnitude<2 then n.waypoint=n.waypoint+1; wp=n.waypoints[n.waypoint] end
 		if wp then direction=unit(flat(wp.Position-n.pos)) else pathTo(n,target) end
 	else n.waypoints=nil end
-	local speed=role.speed+(n.level-1)*.65; if now<(n.slowUntil or 0) then speed=speed*.45 end
+	local speed=role.speed+(n.level-1)*.75; if now<(n.slowUntil or 0) then speed=speed*.45 end
 	local separate=Vector3.zero
 	for _,other in pairs(npcs) do if other~=n and other.police and other.owner==owner and not other.flight then local away=flat(n.pos-other.pos); local d=away.Magnitude; if d>.05 and d<4.5 then separate=separate+away.Unit*(1-d/4.5) end end end
 	if separate.Magnitude>.01 then direction=unit(direction+separate*.65) end
@@ -2124,10 +2173,10 @@ local function spawnPolice(p,s)
 	end
 end
 local policeCarAttack={}
-local function updatePoliceCars()
+local function updatePoliceCars(spawnPass)
 	local bridge=SS:FindFirstChild('MoggPoliceTraffic'); local traffic=W:FindFirstChild('MoggTraffic'); if not bridge or not traffic then return end
 	local now=clock(); local seen={}
-	for p,s in pairs(states) do
+	if spawnPass then for p,s in pairs(states) do
 		local _,h=rig(p); local car=carFor(h)
 		local driving=car~=nil and car:GetAttribute('VehicleMode')=='Player'
 		local boxed=driving and car:GetAttribute('PoliceBoxed')==true
@@ -2142,7 +2191,7 @@ local function updatePoliceCars()
 			end
 			s.pursuitDriving=driving
 		else s.pursuitDriving=false end
-	end
+	end end
 	for _,m in ipairs(traffic:GetChildren()) do
 		if m:IsA('Model') and m.PrimaryPart and m:GetAttribute('MoggPoliceTarget') and (m:GetAttribute('MoggPoliceHealth') or 0)>0 then
 			local target=Players:GetPlayerByUserId(m:GetAttribute('MoggPoliceTarget'))
@@ -2151,21 +2200,26 @@ local function updatePoliceCars()
 				local from=m.PrimaryPart.Position+Vector3.new(0,2,0); local distance=(pos-from).Magnitude
 				local attack=policeCarAttack[m] or {ready=0}; policeCarAttack[m]=attack
 				local ignore=excludes(nil,target); ignore[#ignore+1]=m
-				local _,targetHum=rig(target)
+				local _,targetHum,targetRoot=rig(target)
 				local targetCar=carFor(targetHum)
-				local valid=targetHum~=nil and distance<(targetCar and 42 or 27) and now>=(s.spawnProtect or 0) and lineClear(from,pos,ignore)
+				if targetCar and not spawnPass then continue end
+				local valid=targetHum~=nil and distance<(targetCar and 42 or 34) and now>=math.max(s.spawnProtect or 0,s.vehicleExitGrace or 0) and lineClear(from,pos,ignore)
 				local level=m:GetAttribute('MoggPoliceLevel') or 2
 				if attack.windup then
 					if now>=attack.windup then
-						local warned=attack.target or pos; attack.windup=nil; attack.target=nil; attack.ready=now+(targetCar and 1.35 or 2.8)
+						local warned=attack.target or pos; attack.windup=nil; attack.target=nil; attack.ready=now+(targetCar and 1.35 or 2.25)
 						if valid and now>=(s.nextPoliceStrike or 0) then
 							s.nextPoliceStrike=now+.85
-							if inWarningLine(from,warned,pos,targetCar and 8 or 5.5) then playerDamage(nil,target,targetCar and (19+level*4) or (4+level*1.2)) end
+							if lineClear(from,warned,ignore) and inWarningLine(from,warned,pos,targetCar and 8 or 5.8) then playerDamage(nil,target,targetCar and (19+level*4) or (7+level*1.5)) end
 							effect('PoliceLaser',from,warned,level)
 						end
 					end
 				elseif valid and now>=attack.ready and now>=(s.nextPoliceWindup or 0) then
-					s.nextPoliceWindup=now+.85; attack.windup=now+.8; attack.target=pos; effect('PoliceWarnRanged',from,pos,level)
+					local delay=targetCar and .8 or .46
+					s.nextPoliceWindup=now+delay+.12; attack.windup=now+delay
+					local predicted=not targetCar and targetRoot and policeLead(targetRoot,pos,delay) or pos
+					attack.target=lineClear(from,predicted,ignore) and predicted or pos
+					effect(targetCar and 'PoliceWarnRanged' or 'PoliceAimLock',from,attack.target,targetCar and level or 5.8)
 				end
 			end
 		end
@@ -2255,7 +2309,7 @@ local function stage(name,fn)
 	local ok,result=xpcall(fn,debug.traceback)
 	if not ok then
 		local now=clock()
-		if now-(errorsAt[name] or -1000)>10 then errorsAt[name]=now; warn('[Mogg 1.7] '..name..': '..tostring(result)) end
+		if now-(errorsAt[name] or -1000)>10 then errorsAt[name]=now; warn('[Mogg 1.7.1] '..name..': '..tostring(result)) end
 	end
 	return ok,result
 end
@@ -2285,7 +2339,7 @@ task.spawn(function()
 			if #routes>0 and finalRefresh then break end
 		end
 		attempts=attempts+1
-		if attempts==5 and #routes==0 then warn('[Mogg 1.7] No sidewalks yet; continuing to retry') end
+		if attempts==5 and #routes==0 then warn('[Mogg 1.7.1] No sidewalks yet; continuing to retry') end
 		task.wait(3)
 	end
 end)
@@ -2293,15 +2347,15 @@ end)
 task.spawn(function()
 	local start=clock()
 	repeat task.wait(1); discover() until core and (city and city:FindFirstChild('StreetFurniture') and city:FindFirstChild('LooksmaxSatireAds') or clock()-start>20) or clock()-start>90
-	if not core then warn('[Mogg 1.7] No city available for shops'); return end
+	if not core then warn('[Mogg 1.7.1] No city available for shops'); return end
 	stage('Shop ground discovery',groundRefresh)
 	stage('Shop generation',setupShops)
 	remotes:SetAttribute('ShopCount',#shops)
 end)
-local accumulator,slowTick,spawnTick=0,0,0
+local accumulator,slowTick,spawnTick,carAttackTick=0,0,0,0
 Run.Heartbeat:Connect(function(dt)
 	accumulator=math.min(.25,accumulator+dt); if accumulator<.10 then return end
-	local step=accumulator; accumulator=0; slowTick=slowTick+step; spawnTick=spawnTick+step
+	local step=accumulator; accumulator=0; slowTick=slowTick+step; spawnTick=spawnTick+step; carAttackTick=carAttackTick+step
 	if #routes>0 then
 		local sweeps=carSweeps(step)
 		for _,n in pairs(npcs) do
@@ -2316,18 +2370,21 @@ Run.Heartbeat:Connect(function(dt)
 			if s.wanted>0 and clock()>=(s.nextTurretCheck or 0) then s.nextTurretCheck=clock()+.2; stage('Vehicle turret',function() vehicleWeapon(p,s,clock()) end) end
 			local perks=s.perks or C.Perks(s.d)
 			s.energy=math.min(100,s.energy+step*perks.regen*(clock()<(s.disruptedUntil or 0) and .25 or 1))
-			local _,h=rig(p); if h and h.Health<h.MaxHealth and clock()-(s.lastDamageAt or 0)>6 then h.Health=math.min(h.MaxHealth,h.Health+step*2.5) end
+			local _,h=rig(p); if h and h.Health<h.MaxHealth and clock()-(s.lastDamageAt or 0)>(s.wanted>0 and 10 or 6) then h.Health=math.min(h.MaxHealth,h.Health+step*(s.wanted>0 and 1 or 2.5)) end
 			if s.wanted==0 then s.aura=math.max(0,s.aura-step*C.AuraDecay) end
 		end end
 	if spawnTick>=1 then
-		spawnTick=0; local positions={}
+		spawnTick=0; carAttackTick=0; local positions={}
 		-- Civilians remain independent of profile load; police still require an authoritative profile.
 		for _,p in ipairs(Players:GetPlayers()) do local pos=posOf(p); if pos then positions[#positions+1]=pos end end
 		for p,s in pairs(states) do if not s.closing then stage('Police spawn',function() spawnPolice(p,s) end) end end
 		stage('Civilian spawn',function() spawnCivilians(positions) end)
-		stage('Police cars',updatePoliceCars)
+		stage('Police cars',function() updatePoliceCars(true) end)
 		local n=0; for _,npc in pairs(npcs) do if not npc.police then n=n+1 end end
 		remotes:SetAttribute('CivilianCount',n)
+	elseif carAttackTick>=.2 then
+		carAttackTick=0
+		stage('Police car attacks',function() updatePoliceCars(false) end)
 	end
 	if slowTick>=1 then
 		slowTick=0; local now=clock()
@@ -2352,4 +2409,4 @@ Run.Heartbeat:Connect(function(dt)
 	end
 end)
 remotes:SetAttribute('ServerReady',true)
-print('[Mogg 1.7] Gameplay server ready. Studio saves disabled; live profiles use session leases.')
+print('[Mogg 1.7.1] Gameplay server ready. Studio saves disabled; live profiles use session leases.')
