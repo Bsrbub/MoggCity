@@ -1703,17 +1703,17 @@ C.Abilities={
 C.AbilityById={}
 for _,a in ipairs(C.Abilities) do C.AbilityById[a.id]=a end
 C.Jobs={
- Delivery={name='PACKAGE DELIVERY',site='Mall',description='Deliver three packages across town, then return to the dispatch terminal.',base=300,max=650},
+ Delivery={name='PACKAGE DELIVERY',site='Mall',description='Deliver two to four packages to changing businesses, then return to dispatch.',base=300,max=650},
  Taxi={name='TAXI DRIVER',site='Auto',description='Complete two passenger trips in the same car. Stop at each marked location.',base=400,max=850},
- Model={name='MODEL SHOOT',site='Barber',description='Three landmark shoots. Hold your pose and hit the gold timing window three times per location. Beat the rival score.',base=500,max=2500},
- Fitness={name='FITNESS CIRCUIT',site='Gym',description='Run four checkpoints across the city and return to the gym on foot.',base=350,max=850},
+ Model={name='MODEL SHOOT',site='Barber',description='Four landmark shoots in random order. Hit the short gold window three times per venue. Beat the rival score.',base=500,max=2500},
+ Fitness={name='FITNESS CIRCUIT',site='Gym',description='Run three to five changing checkpoints and return to the gym on foot.',base=350,max=850},
  Sponsor={name='SPONSOR CONTRACT',site='Clinic',description='Film three landmark campaigns and return to the clinic. Requires 25 Status.',base=700,max=3000},
- Race={name='CITY GRAND PRIX',site='Auto',description='Two laps around the city. Beat the ghost rival through every checkpoint in the same car.',base=850,max=2500},
+ Race={name='CITY GRAND PRIX',site='Auto',description='Two laps in a randomly selected direction. Beat the ghost rival in the same car.',base=850,max=2500},
  Tour={name='LANDMARK TOUR',site='Hotel',description='Visit the MOGG Tower, Mega Mall, Iron Temple Gym and waterfront. Return to the hotel.',base=550,max=1100},
  Cargo={name='MARINA EXPRESS',site='Marina',description='Collect a shipment and deliver it to the hotel, mall and workshop.',base=550,max=1200},
- BreakIn={name='CLINIC BREAK-IN',site='Fight',description='Complete two access challenges at the clinic, take the fictional prototype and escape police before delivering it.',base=1400,max=3000,crime=true,heat=30},
- BankHeist={name='BANK RAID',site='Fight',description='Complete three timed security challenges at the Old Bank. Escape the two-minute pursuit and deliver your loot.',base=3500,max=6000,crime=true,heat=50},
- TowerHeist={name='MOGG TOWER RAID',site='Fight',description='Recover a secret prototype from MOGG Tower. Complete four security challenges and escape the highest wanted level.',base=4500,max=8500,crime=true,heat=60},
+ BreakIn={name='CLINIC BREAK-IN',site='Fight',description='Memorize two escalating symbol sequences at the clinic, collect the artifact and escape the pursuit.',base=1400,max=3000,crime=true,heat=30},
+ BankHeist={name='BANK RAID',site='Fight',description='Memorize three escalating symbol sequences at the bank, escape the two-minute pursuit and deliver your loot.',base=3500,max=6000,crime=true,heat=50},
+ TowerHeist={name='MOGG TOWER RAID',site='Fight',description='Recover a secret prototype from MOGG Tower. Memorize four increasingly long symbol sequences and escape the highest wanted level.',base=4500,max=8500,crime=true,heat=60},
 }
 C.JobOrder={'Delivery','Taxi','Model','Fitness','Sponsor','Race','Tour','Cargo','BreakIn','BankHeist','TowerHeist'}
 
@@ -2089,9 +2089,7 @@ renderMenu=function()
  modalTitle.Text=jobSite and ((C.ShopNames[jobSite] or jobSite)..' JOBS') or k=='Inventory' and 'YOUR COSMETICS' or k=='Abilities' and 'SIGNATURE POWERS' or (C.ShopNames[k] or k)
  modalSub.Text='CASH '..formatMoney(state.cash)..'   /   BANK '..formatMoney(state.bank)
  if C.ShopNames[k] and k~='Jobs' then
-  for _,def in pairs(C.Jobs) do if def.site==k then
-   local r=row(42); local b=button(r,'VIEW THIS SHOP JOBS',UDim2.fromOffset(8,5),UDim2.new(1,-16,0,32),function() openMenu('Jobs:'..k) end,palette.line); b.ZIndex=13; break
-  end end
+  local r=row(42); local b=button(r,'VIEW THIS SHOP JOBS',UDim2.fromOffset(8,5),UDim2.new(1,-16,0,32),function() openMenu('Jobs:'..k) end,palette.line); b.ZIndex=13
  end
  if k=='Inventory' then
   for _,slot in ipairs(C.Slots) do
@@ -2112,15 +2110,17 @@ renderMenu=function()
  elseif k=='Jobs' or jobSite then
   infoRow('CITY JOBS','Start a contract at the corresponding business using [J]. One job at a time; follow the gold checkpoint. Rewards are credited only on completion.')
   if state.job then infoRow('ACTIVE: '..state.job.name,'Use the job HUD to cancel or finish your current contract.') end
-  if (state.raceBest or 0)>0 then infoRow('PERSONAL RACE RECORD',string.format('%.2f seconds',state.raceBest/100)) end
+  if (not jobSite or jobSite=='Auto') and (state.raceBest or 0)>0 then infoRow('PERSONAL RACE RECORD',string.format('%.2f seconds',state.raceBest/100)) end
+  local shown=0
   for _,id in ipairs(C.JobOrder) do
-   local def=C.Jobs[id]; if jobSite and def.site~=jobSite then continue end; local rr=row(100)
+   local def=C.Jobs[id]; if jobSite and def.site~=jobSite then continue end; shown+=1; local rr=row(100)
    local title=label(rr,def.name,UDim2.fromOffset(10,5),UDim2.new(1,-145,0,21),Enum.Font.GothamBold,palette.text); title.TextSize=15; title.ZIndex=13
    local desc=label(rr,def.description,UDim2.fromOffset(10,26),UDim2.new(1,-145,0,42),Enum.Font.GothamMedium,palette.muted); desc.TextSize=12; desc.TextWrapped=true; desc.ZIndex=13
    local reward=label(rr,C.ShopNames[def.site]..'  /  '..formatMoney(def.base)..' - '..formatMoney(def.max),UDim2.fromOffset(10,73),UDim2.new(1,-20,0,20),Enum.Font.GothamMedium,palette.gold); reward.TextSize=11; reward.ZIndex=13
    local jobId=id
    local b=button(rr,state.job and 'BUSY' or 'START',UDim2.new(1,-126,0,21),UDim2.fromOffset(115,34),not state.job and function() tx('JobStart',jobId); closeMenu() end or nil,palette.line); b.ZIndex=13
   end
+  if shown==0 then infoRow('NO LOCAL CONTRACTS','This business does not offer jobs. Open CITY JOBS on the HUD for all contracts.') end
  elseif k=='Auto' then
   infoRow('GARAGE','Purchased and registered stolen vehicles count toward Status. Recall a vehicle onto an available nearby road.')
   for _,id in ipairs(C.CarOrder) do
@@ -2542,9 +2542,9 @@ local function transient(kind,a,b,t,sourceId)
  if fxCount>=42 or typeof(a)~='Vector3' or typeof(b)~='Vector3' then return end
  if kind:sub(1,3)=='Job' then
   local col=kind=='JobMiss' and palette.red or kind=='JobPhoto' and Color3.new(1,1,1) or kind=='JobLock' and palette.teal or kind=='JobCar' and Color3.fromRGB(90,180,255) or kind=='JobFitness' and palette.green or palette.gold
-  local p=fxPart(kind,col); fxCount+=1; p.Shape=Enum.PartType.Ball; p.Size=Vector3.new(.6,.6,.6); p.CFrame=CFrame.new(b+Vector3.new(0,1.3,0)); p.Transparency=.25
+  local p=fxPart(kind,col); fxCount+=1; p.Shape=kind=='JobDelivery' and Enum.PartType.Block or Enum.PartType.Ball; p.Size=kind=='JobDelivery' and Vector3.new(1.5,1.2,1.5) or Vector3.new(.6,.6,.6); p.CFrame=CFrame.new(b+Vector3.new(0,1.3,0)); p.Transparency=.25
   local light=Instance.new('PointLight'); light.Color=col; light.Brightness=kind=='JobPhoto' and 6 or 2; light.Range=kind=='JobPhoto' and 18 or 9; light.Parent=p
-  Tween:Create(p,TweenInfo.new(.32),{Transparency=1,Size=Vector3.new(5,5,5)}):Play(); Debris:AddItem(p,.4); task.delay(.45,function() fxCount=math.max(0,fxCount-1) end)
+  Tween:Create(p,TweenInfo.new(.32),{Transparency=1,Size=kind=='JobDelivery' and Vector3.new(.2,.2,.2) or Vector3.new(5,5,5),Position=p.Position+Vector3.new(0,kind=='JobDelivery' and 2 or .2,0)}):Play(); Debris:AddItem(p,.4); task.delay(.45,function() fxCount=math.max(0,fxCount-1) end)
   if kind=='JobPhoto' and sourceId==player.UserId then
    local flash=new('Frame',{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(1,1,1),BackgroundTransparency=.62,BorderSizePixel=0,ZIndex=40},gui)
    Tween:Create(flash,TweenInfo.new(.18),{BackgroundTransparency=1}):Play(); Debris:AddItem(flash,.25)
@@ -2639,6 +2639,7 @@ UIS.InputBegan:Connect(function(input,processed)
  if input.KeyCode==Enum.KeyCode.Y or input.KeyCode==Enum.KeyCode.Z then
   if jobUI.submitTiming() then return end
  end
+ if input.KeyCode==Enum.KeyCode.J and menuKind and C.ShopNames[menuKind] and menuKind~='Jobs' then openMenu('Jobs:'..menuKind); return end
  if inCar() then
   if input.KeyCode==Enum.KeyCode.J then
    request:FireServer('OpenJobMenu',''); return
@@ -2707,11 +2708,12 @@ Run.PreSimulation:Connect(function()
  local active={}
  if mode and char then
   for _,m in ipairs(char:GetDescendants()) do if m:IsA('Motor6D') then
-   local name=m.Name:lower():gsub(' ',''); local side=name:find('left') and -1 or 1; local cf=nil
+   local name=m.Name:lower():gsub(' ',''); local side=name:find('left') and -1 or 1; local cf=nil; local sway=math.sin(os.clock()*2.2)*.10
    if name:find('shoulder') then
-    if mode=='challenge' then cf=CFrame.Angles(math.rad(side==1 and -32 or -10),0,math.rad(side*35))
-    elseif mode=='pose' then cf=CFrame.Angles(math.rad(-45),0,math.rad(side*43))
+    if mode=='challenge' then cf=CFrame.Angles(math.rad(side==1 and -32 or -10)+sway,0,math.rad(side*35)+sway)
+    elseif mode=='pose' then cf=CFrame.Angles(math.rad(j.id=='Strength' and -70 or -45)+sway,0,math.rad(side*(j.id=='Strength' and 65 or 43)))
     elseif mode=='lock' or mode=='loot' then cf=CFrame.Angles(math.rad(-55),0,math.rad(side*12)) end
+   elseif name:find('elbow') and mode=='pose' and j.id=='Strength' then cf=CFrame.Angles(math.rad(-65)+sway,0,0)
    elseif name=='waist' or name=='neck' then cf=CFrame.Angles(math.rad(mode=='lock' and 12 or -5),math.rad(mode=='challenge' and 10 or 0),0) end
    if cf then m.Transform=cf; active[m]=true end
   end end
@@ -3579,17 +3581,17 @@ C.Abilities={
 C.AbilityById={}
 for _,a in ipairs(C.Abilities) do C.AbilityById[a.id]=a end
 C.Jobs={
- Delivery={name='PACKAGE DELIVERY',site='Mall',description='Deliver three packages across town, then return to the dispatch terminal.',base=300,max=650},
+ Delivery={name='PACKAGE DELIVERY',site='Mall',description='Deliver two to four packages to changing businesses, then return to dispatch.',base=300,max=650},
  Taxi={name='TAXI DRIVER',site='Auto',description='Complete two passenger trips in the same car. Stop at each marked location.',base=400,max=850},
- Model={name='MODEL SHOOT',site='Barber',description='Three landmark shoots. Hold your pose and hit the gold timing window three times per location. Beat the rival score.',base=500,max=2500},
- Fitness={name='FITNESS CIRCUIT',site='Gym',description='Run four checkpoints across the city and return to the gym on foot.',base=350,max=850},
+ Model={name='MODEL SHOOT',site='Barber',description='Four landmark shoots in random order. Hit the short gold window three times per venue. Beat the rival score.',base=500,max=2500},
+ Fitness={name='FITNESS CIRCUIT',site='Gym',description='Run three to five changing checkpoints and return to the gym on foot.',base=350,max=850},
  Sponsor={name='SPONSOR CONTRACT',site='Clinic',description='Film three landmark campaigns and return to the clinic. Requires 25 Status.',base=700,max=3000},
- Race={name='CITY GRAND PRIX',site='Auto',description='Two laps around the city. Beat the ghost rival through every checkpoint in the same car.',base=850,max=2500},
+ Race={name='CITY GRAND PRIX',site='Auto',description='Two laps in a randomly selected direction. Beat the ghost rival in the same car.',base=850,max=2500},
  Tour={name='LANDMARK TOUR',site='Hotel',description='Visit the MOGG Tower, Mega Mall, Iron Temple Gym and waterfront. Return to the hotel.',base=550,max=1100},
  Cargo={name='MARINA EXPRESS',site='Marina',description='Collect a shipment and deliver it to the hotel, mall and workshop.',base=550,max=1200},
- BreakIn={name='CLINIC BREAK-IN',site='Fight',description='Complete two access challenges at the clinic, take the fictional prototype and escape police before delivering it.',base=1400,max=3000,crime=true,heat=30},
- BankHeist={name='BANK RAID',site='Fight',description='Complete three timed security challenges at the Old Bank. Escape the two-minute pursuit and deliver your loot.',base=3500,max=6000,crime=true,heat=50},
- TowerHeist={name='MOGG TOWER RAID',site='Fight',description='Recover a secret prototype from MOGG Tower. Complete four security challenges and escape the highest wanted level.',base=4500,max=8500,crime=true,heat=60},
+ BreakIn={name='CLINIC BREAK-IN',site='Fight',description='Memorize two escalating symbol sequences at the clinic, collect the artifact and escape the pursuit.',base=1400,max=3000,crime=true,heat=30},
+ BankHeist={name='BANK RAID',site='Fight',description='Memorize three escalating symbol sequences at the bank, escape the two-minute pursuit and deliver your loot.',base=3500,max=6000,crime=true,heat=50},
+ TowerHeist={name='MOGG TOWER RAID',site='Fight',description='Recover a secret prototype from MOGG Tower. Memorize four increasingly long symbol sequences and escape the highest wanted level.',base=4500,max=8500,crime=true,heat=60},
 }
 C.JobOrder={'Delivery','Taxi','Model','Fitness','Sponsor','Race','Tour','Cargo','BreakIn','BankHeist','TowerHeist'}
 
@@ -12701,17 +12703,17 @@ local function builtinConfig()
 	C.AbilityById={}
 	for _,a in ipairs(C.Abilities) do C.AbilityById[a.id]=a end
 	C.Jobs={
-		Delivery={name='PACKAGE DELIVERY',site='Mall',description='Deliver three packages across town, then return to the dispatch terminal.',base=300,max=650},
+		Delivery={name='PACKAGE DELIVERY',site='Mall',description='Deliver two to four packages to changing businesses, then return to dispatch.',base=300,max=650},
 		Taxi={name='TAXI DRIVER',site='Auto',description='Complete two passenger trips in the same car. Stop at each marked location.',base=400,max=850},
-		Model={name='MODEL SHOOT',site='Barber',description='Three landmark shoots. Hold your pose and hit the gold timing window three times per location. Beat the rival score.',base=500,max=2500},
-		Fitness={name='FITNESS CIRCUIT',site='Gym',description='Run four checkpoints across the city and return to the gym on foot.',base=350,max=850},
+		Model={name='MODEL SHOOT',site='Barber',description='Four landmark shoots in random order. Hit the short gold window three times per venue. Beat the rival score.',base=500,max=2500},
+		Fitness={name='FITNESS CIRCUIT',site='Gym',description='Run three to five changing checkpoints and return to the gym on foot.',base=350,max=850},
 		Sponsor={name='SPONSOR CONTRACT',site='Clinic',description='Film three landmark campaigns and return to the clinic. Requires 25 Status.',base=700,max=3000},
-		Race={name='CITY GRAND PRIX',site='Auto',description='Two laps around the city. Beat the ghost rival through every checkpoint in the same car.',base=850,max=2500},
+		Race={name='CITY GRAND PRIX',site='Auto',description='Two laps in a randomly selected direction. Beat the ghost rival in the same car.',base=850,max=2500},
 		Tour={name='LANDMARK TOUR',site='Hotel',description='Visit the MOGG Tower, Mega Mall, Iron Temple Gym and waterfront. Return to the hotel.',base=550,max=1100},
 		Cargo={name='MARINA EXPRESS',site='Marina',description='Collect a shipment and deliver it to the hotel, mall and workshop.',base=550,max=1200},
-		BreakIn={name='CLINIC BREAK-IN',site='Fight',description='Complete two access challenges at the clinic, take the fictional prototype and escape police before delivering it.',base=1400,max=3000,crime=true,heat=30},
-		BankHeist={name='BANK RAID',site='Fight',description='Complete three timed security challenges at the Old Bank. Escape the two-minute pursuit and deliver your loot.',base=3500,max=6000,crime=true,heat=50},
-		TowerHeist={name='MOGG TOWER RAID',site='Fight',description='Recover a secret prototype from MOGG Tower. Complete four security challenges and escape the highest wanted level.',base=4500,max=8500,crime=true,heat=60},
+		BreakIn={name='CLINIC BREAK-IN',site='Fight',description='Memorize two escalating symbol sequences at the clinic, collect the artifact and escape the pursuit.',base=1400,max=3000,crime=true,heat=30},
+		BankHeist={name='BANK RAID',site='Fight',description='Memorize three escalating symbol sequences at the bank, escape the two-minute pursuit and deliver your loot.',base=3500,max=6000,crime=true,heat=50},
+		TowerHeist={name='MOGG TOWER RAID',site='Fight',description='Recover a secret prototype from MOGG Tower. Memorize four increasingly long symbol sequences and escape the highest wanted level.',base=4500,max=8500,crime=true,heat=60},
 	}
 	C.JobOrder={'Delivery','Taxi','Model','Fitness','Sponsor','Race','Tour','Cargo','BreakIn','BankHeist','TowerHeist'}
 	
@@ -13784,7 +13786,7 @@ do
 			local rounds=id=='BreakIn' and 2 or id=='BankHeist' and 3 or id=='AuraRush' and 3 or 4
 			if not addLandmark(kind,'Memorize the fictional aura symbols','lock',1,rounds) then return message(p,'Raid location unavailable.') end
 			local at=last; local lootAt
-			for _,o in ipairs({{14,0},{-14,0},{0,14},{0,-14},{10,10},{-10,-10},{10,-10},{-10,10},{18,0},{-18,0}}) do
+			for _,o in ipairs(shuffled({{14,0},{-14,0},{0,14},{0,-14},{10,10},{-10,-10},{10,-10},{-10,10},{18,0},{-18,0}})) do
 				local q=street(at.X+o[1],at.Z+o[2]); if q and stationClear(q) then lootAt=q; break end
 			end
 			-- If the approach is tight, the separate collection stage is at the access panel.
@@ -13898,7 +13900,7 @@ do
 			if travelTime<math.max(2,j.distance/85) then return end
 			effect('JobComplete',pos,pos,1,p.UserId); finish(p,s,j,now); return
 		end
-		effect(cp.mode=='pose' and 'JobPose' or cp.mode=='carStop' and 'JobCar' or cp.mode=='run' and 'JobFitness' or cp.mode=='loot' and 'JobLoot' or 'JobCheckpoint',pos,pos,1,p.UserId)
+		effect(cp.mode=='pose' and (j.id=='Strength' and 'JobFitness' or 'JobPose') or cp.mode=='carStop' and 'JobCar' or cp.mode=='run' and 'JobFitness' or cp.mode=='loot' and 'JobLoot' or (j.id=='Delivery' or j.id=='Courier' or j.id=='Cargo') and 'JobDelivery' or 'JobCheckpoint',pos,pos,1,p.UserId)
 		if cp.loot then
 			j.alarmed=true; j.escaped=false; j.deadline=now+300
 			Jobs.alarm(p,s,C.Jobs[j.id].heat)
@@ -14313,9 +14315,7 @@ local function transact(p,s,action,id,extra)
 		local nearest,dist=nil,carFor(h) and 18 or 12
 		for _,shop in ipairs(shops) do
 			local d=(shop.position-pos).Magnitude
-			local eligible=action=='OpenNearbyShop'
-			if not eligible then for _,def in pairs(C.Jobs) do if def.site==shop.kind then eligible=true; break end end end
-			if eligible and d<=dist then nearest,dist=shop,d end
+			if d<=dist then nearest,dist=shop,d end
 		end
 		if nearest and interact(p,s,nearest.kind,true) then
 			local kind=nearest.kind
@@ -14655,7 +14655,7 @@ local function vehicleWeapon(p,s,now)
 	if not car or car:GetAttribute('MoggGarageOwner')~=p.UserId or car:GetAttribute('VehicleMode')~='Player' or s.wanted<=0 or (s.captureUntil or 0)>now or now<(s.nextTurret or 0) then return end
 	local seat=car:FindFirstChild('DriverSeat'); if not seat or seat.Occupant~=h then return end
 	local weapon=car:GetAttribute('MoggTurret'); if weapon~='Laser' and weapon~='Pulse' then return end
-	local origin=car.PrimaryPart.Position+Vector3.new(0,3.4,0)
+	local emitter=car:FindFirstChild('AuraEmitter'); local origin=emitter and emitter.Position or car.PrimaryPart.Position+Vector3.new(0,3.4,0)
 	local range=weapon=='Pulse' and 78 or 65; local damage=weapon=='Pulse' and 30 or 14
 	s.nextTurret=now+(weapon=='Pulse' and 1.5 or .8)
 	local best,dist,npc=nil,range,nil
