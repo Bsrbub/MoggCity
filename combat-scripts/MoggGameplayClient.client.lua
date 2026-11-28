@@ -8,7 +8,7 @@ local Run=game:GetService('RunService')
 local Debris=game:GetService('Debris')
 local Tween=game:GetService('TweenService')
 local player=Players.LocalPlayer
-print('[Mogg 1.7] Client boot')
+print('[Mogg 1.7.1] Client boot')
 local playerGui=player:WaitForChild('PlayerGui')
 local old=playerGui:FindFirstChild('MoggGameplayHUD'); if old then old:Destroy() end
 local gui=Instance.new('ScreenGui'); gui.Name='MoggGameplayHUD'; gui.ResetOnSpawn=false; gui.DisplayOrder=20; gui.IgnoreGuiInset=true; gui.ZIndexBehavior=Enum.ZIndexBehavior.Sibling; gui.Parent=playerGui
@@ -187,8 +187,8 @@ local function loadConfig()
 	if module and module:IsA('ModuleScript') then
 		local ok,value=pcall(require,module)
 		if ok and type(value)=='table' and value.Version=='1.6' and type(value.Circuit)=='table' and type(value.Starter)=='function' and type(value.Stats)=='function' then return value end
-		warn('[Mogg 1.7] MoggConfig could not be loaded:',tostring(value))
-	else warn('[Mogg 1.7] MoggConfig missing or wrong instance type') end
+		warn('[Mogg 1.7.1] MoggConfig could not be loaded:',tostring(value))
+	else warn('[Mogg 1.7.1] MoggConfig missing or wrong instance type') end
 	-- Local copy of exactly the same configuration. No client-authoritative state.
 	return builtinConfig()
 end
@@ -202,7 +202,7 @@ repeat
 	if request and update and request:IsA('RemoteEvent') and update:IsA('RemoteEvent') and remote:GetAttribute('ServerReady')==true then break end
 	local phase=RS:GetAttribute('MoggGameplayBoot') or 'Server has not started'
 	boot.Text='MOGG CITY 1.6\n'..tostring(phase)..'\nWaiting for gameplay connection'
-	if not notified and os.clock()-started>12 then notified=true; warn('[Mogg 1.7] Still waiting for server:',phase) end
+	if not notified and os.clock()-started>12 then notified=true; warn('[Mogg 1.7.1] Still waiting for server:',phase) end
 	task.wait(.5)
 until not gui.Parent
 if not gui.Parent then return end
@@ -1007,12 +1007,18 @@ local function updateHud()
 end
 local function transient(kind,a,b,t,sourceId)
 	if fxCount>=42 or typeof(a)~='Vector3' or typeof(b)~='Vector3' then return end
-	if kind=='PoliceAreaWarn' or kind=='PoliceAreaHit' or kind=='PoliceDisruptWarn' or kind=='PoliceDisruptHit' then
-		local warn=kind:find('Warn')~=nil; local purple=kind:find('Disrupt')~=nil
+	if kind=='PoliceAimLock' then
+		local p=fxPart('PoliceAimLock',Color3.fromRGB(255,87,68)); fxCount+=1
+		beam(p,a,b,.30,palette.red); p.Transparency=.14
+		local zone=fxPart('PoliceAimZone',palette.red); fxCount+=1; beam(zone,a,b,math.clamp(tonumber(t) or 5,2,8)*2,palette.red); zone.Transparency=.88
+		Debris:AddItem(p,.65); Debris:AddItem(zone,.65); task.delay(.7,function() fxCount=math.max(0,fxCount-2) end); return
+	end
+	if kind=='PoliceAreaWarn' or kind=='PoliceAreaHit' or kind=='PoliceDisruptWarn' or kind=='PoliceDisruptHit' or kind=='PoliceAreaLock' or kind=='PoliceDisruptLock' then
+		local lock=kind:find('Lock')~=nil; local warn=kind:find('Warn')~=nil or lock; local purple=kind:find('Disrupt')~=nil
 		local col=purple and Color3.fromRGB(185,102,255) or Color3.fromRGB(255,119,74)
 		local radius=math.clamp(tonumber(t) or 5,2,12); local p=fxPart(kind,col); fxCount+=1
 		p.Shape=Enum.PartType.Cylinder; p.CFrame=CFrame.new(b-Vector3.new(0,2.3,0))*CFrame.Angles(0,0,math.pi/2); p.Size=Vector3.new(.15,radius*2,radius*2); p.Transparency=warn and .62 or .24
-		local duration=warn and 1.25 or .45
+		local duration=lock and .55 or warn and 1.25 or .45
 		Tween:Create(p,TweenInfo.new(duration),{Transparency=warn and .80 or 1,Size=Vector3.new(.15,radius*2,radius*2)}):Play()
 		Debris:AddItem(p,duration); task.delay(duration+.05,function() fxCount=math.max(0,fxCount-1) end)
 		if warn then
@@ -1090,6 +1096,10 @@ update.OnClientEvent:Connect(function(kind,a,b,c,d,e)
 		for _,ability in ipairs(C.Abilities) do combatStats[ability.id]=C.AbilityStats(state,ability.id) end
 		for id,remaining in pairs(state.cooldowns or {}) do if type(remaining)=='number' then localCooldown[id]=math.max(localCooldown[id] or 0,lastStateAt+remaining) end end
 		updateHud()
+	elseif kind=='PoliceDamage' and type(a)=='number' then
+		local flash=new('Frame',{Size=UDim2.fromScale(1,1),BackgroundColor3=palette.red,BackgroundTransparency=.90,BorderSizePixel=0,ZIndex=30,Active=false},gui)
+		local tag=label(flash,'-'..math.ceil(a)..' HP',UDim2.new(.5,-60,.5,70),UDim2.fromOffset(120,30),Enum.Font.GothamBlack,palette.red,Enum.TextXAlignment.Center); tag.TextSize=21; tag.ZIndex=31; tag.TextStrokeTransparency=.35
+		Tween:Create(flash,TweenInfo.new(.3),{BackgroundTransparency=1}):Play(); Tween:Create(tag,TweenInfo.new(.55),{TextTransparency=1,TextStrokeTransparency=1,Position=UDim2.new(.5,-60,.5,45)}):Play(); Debris:AddItem(flash,.6)
 	elseif kind=='Hit' then damageNumber(a,b,c)
 	elseif kind=='Captured' then showCapture(a)
 	elseif kind=='Notice' then notify(a)
@@ -1268,4 +1278,4 @@ boot:Destroy()
 gui:SetAttribute('GameplayHUDReady',true)
 request:FireServer('Sync')
 notify('Q Mog  •  I Bag  •  1–7 Combat  •  X Dodge  •  V Shield  •  LMB Laser')
-print('[Mogg 1.7] Gameplay HUD ready')
+print('[Mogg 1.7.1] Gameplay HUD ready')
