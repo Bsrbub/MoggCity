@@ -2012,7 +2012,8 @@ new('UIPadding',{PaddingRight=UDim.new(0,7),PaddingBottom=UDim.new(0,8)},list)
 local rowOrder=0; local signature=''; local renderMenu
 local function closeMenu() menuKind=nil; modal.Visible=false; signature=''; stopHolding() end
 local function openMenu(kind)
- if inCar() or os.clock()<captureUntil then return end
+ if os.clock()<captureUntil or (inCar() and (kind=='Inventory' or kind=='Abilities')) then return end
+ if menuKind==kind and modal.Visible then return end
  stopHolding(); menuKind=kind; modal.Visible=true; signature=''; list.CanvasPosition=Vector2.zero; if renderMenu then renderMenu() end
 end
 local close=button(modal,'×',UDim2.new(1,-53,0,12),UDim2.fromOffset(39,34),closeMenu,palette.line); close.TextSize=22; close.ZIndex=12
@@ -2164,9 +2165,17 @@ do
  local objective=label(panel,'',UDim2.fromOffset(10,27),UDim2.fromOffset(254,39),Enum.Font.GothamBold,palette.text); objective.TextWrapped=true; objective.TextSize=13
  local distance=label(panel,'',UDim2.fromOffset(10,68),UDim2.fromOffset(254,19),Enum.Font.GothamMedium,palette.teal); distance.TextSize=12
  local cancel=button(panel,'CANCEL JOB',UDim2.fromOffset(10,90),UDim2.fromOffset(254,24),function() request:FireServer('JobCancel','') end,palette.line); cancel.TextSize=11
- local timingButton=button(panel,'Y  TIMING',UDim2.fromOffset(10,118),UDim2.fromOffset(254,29),function()
-  local j=state and state.job; if j and j.timingServer then request:FireServer('JobTiming',j.id) end
- end,palette.line); timingButton.Visible=false
+ -- One shared input path for mouse, touch and keyboard. The server still judges the timing.
+ function jobUI.submitTiming()
+  local j=state and state.job
+  if not j or j.mode~='challenge' or not j.timingServer or inCar() or os.clock()<captureUntil or UIS:GetFocusedTextBox() then return false end
+  local now=os.clock()
+  local key=j.id..':'..tostring(j.index)..':'..tostring(j.round or 0)
+  if jobUI.lastTimingKey==key and now-(jobUI.lastTimingAt or 0)<.35 then return true end
+  jobUI.lastTimingKey=key; jobUI.lastTimingAt=now
+  request:FireServer('JobTiming',j.id); return true
+ end
+ local timingButton=button(panel,'Y / Z  TIMING',UDim2.fromOffset(10,118),UDim2.fromOffset(254,29),jobUI.submitTiming,palette.line); timingButton.Visible=false
  local timingTrack=frame(panel,UDim2.fromOffset(10,151),UDim2.fromOffset(254,7),palette.line); timingTrack.Visible=false
  local timingFill=frame(timingTrack,UDim2.fromScale(0,0),UDim2.fromScale(0,1),palette.gold)
  scalable(panel,870,570); scaleGui()
@@ -2267,7 +2276,7 @@ do
   if timingButton.Visible then
    local delta=j.timingServer and j.timingServer-W:GetServerTimeNow() or nil
    local ready=delta and delta<=0 and delta>=-(j.window or 1.35)
-   timingButton.Text=ready and 'Y  NOW!' or delta and delta>0 and string.format('WAIT  %.1fs',delta) or 'HOLD POSITION AT TARGET'
+   timingButton.Text=ready and 'Y / Z  NOW!' or delta and delta>0 and string.format('WAIT  %.1fs',delta) or 'HOLD POSITION AT TARGET'
    timingButton.BackgroundColor3=ready and Color3.fromRGB(66,128,80) or palette.line
    timingFill.Size=UDim2.fromScale(delta and math.clamp(delta>0 and 1-delta/4 or 1+delta/(j.window or 1.35),0,1) or 0,1)
   end
@@ -2553,15 +2562,34 @@ update.OnClientEvent:Connect(function(kind,a,b,c,d,e)
   Debris:AddItem(marker,25)
  end
 end)
+-- High-priority binding catches the timing keys even if a GUI or the default
+-- control stack consumes the ordinary keyboard event. Z covers QWERTZ layouts.
+game:GetService('ContextActionService'):BindActionAtPriority('MoggJobTiming',function(_,inputState)
+ if UIS:GetFocusedTextBox() or os.clock()<captureUntil or inCar() then return Enum.ContextActionResult.Pass end
+ local j=state and state.job
+ if not j or j.mode~='challenge' or not j.timingServer then return Enum.ContextActionResult.Pass end
+ if inputState==Enum.UserInputState.Begin then jobUI.submitTiming() end
+ return Enum.ContextActionResult.Sink
+end,false,3001,Enum.KeyCode.Y,Enum.KeyCode.Z)
 UIS.InputBegan:Connect(function(input,processed)
- if processed or UIS:GetFocusedTextBox() or os.clock()<captureUntil then return end
+ if UIS:GetFocusedTextBox() or os.clock()<captureUntil then return end
+ if input.KeyCode==Enum.KeyCode.Y or input.KeyCode==Enum.KeyCode.Z then
+  if jobUI.submitTiming() then return end
+ end
+ if inCar() then
+  if input.KeyCode==Enum.KeyCode.J then
+   if menuKind=='Jobs' then closeMenu() else openMenu('Jobs') end; return
+  elseif input.KeyCode==Enum.KeyCode.G then
+   request:FireServer('OpenNearbyShop',''); return
+  end
+ end
+ if processed then return end
  if input.UserInputType==Enum.UserInputType.MouseButton1 and not menuKind and not inCar() then
   for i,id in ipairs(hotIds) do if id=='Laser' then startSlot(i,input); return end end
  end
- if input.KeyCode==Enum.KeyCode.Y then local j=state and state.job; if j and j.mode=='challenge' and j.timingServer then request:FireServer('JobTiming',j.id) end; return end
  if input.KeyCode==Enum.KeyCode.I then if menuKind=='Inventory' then closeMenu() else openMenu('Inventory') end; return end
  if input.KeyCode==Enum.KeyCode.B then if menuKind=='Abilities' then closeMenu() else openMenu('Abilities') end; return end
- if input.KeyCode==Enum.KeyCode.J and not inCar() then if menuKind=='Jobs' then closeMenu() else openMenu('Jobs') end; return end
+ if input.KeyCode==Enum.KeyCode.J then if menuKind=='Jobs' then closeMenu() else openMenu('Jobs') end; return end
  if input.KeyCode==Enum.KeyCode.Escape and menuKind then closeMenu(); return end
  if menuKind or inCar() then return end
  if input.KeyCode==Enum.KeyCode.X then cast('Dodge'); return elseif input.KeyCode==Enum.KeyCode.V then cast('Shield'); return end
@@ -2613,7 +2641,7 @@ Run.RenderStepped:Connect(function(dt)
  jobUI.render(now,driving)
  drawVehicleHealth(h,driving)
  if state and combatPerks then state.energy=math.min(100,state.energy+dt*combatPerks.regen) end
- if driving and menuKind then closeMenu() end
+ if driving and (menuKind=='Inventory' or menuKind=='Abilities') then closeMenu() end
  if capture.Visible and now>=captureUntil then capture.Visible=false end
  hotbar.Visible=not driving and not capture.Visible; crosshair.Visible=not driving and not menuKind and not capture.Visible and state~=nil
  if holding and (not r or not h or h.Health<=0 or driving or menuKind or capture.Visible) then stopHolding() end
@@ -13330,13 +13358,16 @@ local function isSafe(pos)
  if spawnPart and spawnPart:IsA('BasePart') and (pos-spawnPart.Position).Magnitude<=16 then return true end
  return false
 end
+-- A seated player can open a nearby terminal from the curb; physical shop
+-- transactions still use the original on-foot requirement.
 local function shopNear(p,kind)
  local pos=posOf(p); if not pos then return false end
- for _,shop in ipairs(shops) do if shop.kind==kind and (pos-shop.position).Magnitude<=12 then return true end end
+ local _,h=rig(p); local range=carFor(h) and 18 or 12
+ for _,shop in ipairs(shops) do if shop.kind==kind and (pos-shop.position).Magnitude<=range then return true end end
  return false
 end
-local function interact(p,s,kind)
- local _,h=rig(p); return h and not carFor(h) and shopNear(p,kind) and not s.closing
+local function interact(p,s,kind,allowVehicle)
+ local _,h=rig(p); return h and (allowVehicle or not carFor(h)) and shopNear(p,kind) and not s.closing and (s.captureUntil or 0)<=clock()
 end
 local map,core,city
 local groundFilter=RaycastParams.new(); groundFilter.FilterType=Enum.RaycastFilterType.Include; groundFilter.RespectCanCollide=false; groundFilter.IgnoreWater=true
@@ -13391,14 +13422,14 @@ local function makeShop(kind,pos)
  billboard(screen,C.ShopNames[kind],Color3.fromRGB(239,222,175))
  local record={kind=kind,position=at,model=model}; shops[#shops+1]=record
  prompt(base,Enum.KeyCode.G,'Open',C.ShopNames[kind],10,.12,function(p)
-  local s=states[p]; if not s or not interact(p,s,kind) then return end
+  local s=states[p]; if not s or not interact(p,s,kind,true) then return end
   send(p,s); update:FireClient(p,'Shop',(kind=='Tower' or kind=='Hotel' or kind=='Marina') and 'Jobs' or kind)
  end)
  local available=false
  for _,job in pairs(C.Jobs) do if job.site==kind then available=true; break end end
  if available then
   prompt(screen,Enum.KeyCode.J,'View jobs','CITY JOBS',10,.10,function(p)
-   local s=states[p]; if not s or not interact(p,s,kind) or (s.captureUntil or 0)>clock() then return end
+   local s=states[p]; if not s or not interact(p,s,kind,true) then return end
    send(p,s); update:FireClient(p,'Shop','Jobs')
   end)
  end
@@ -13519,9 +13550,12 @@ do
   local def=C.Jobs[id]; if not def then return end
   if s.job then message(p,'Finish or cancel your active job first.'); return end
   if def.crime and (s.wanted>0 or wantedFromAura(s.aura)>0) then message(p,'Lose the police before starting this contract.'); return end
-  local _,h,r=rig(p); if not r or carFor(h) or (s.captureUntil or 0)>clock() then return end
-  local origin,near=nearestSite(def.site,r.Position)
-  if not origin or near>12 then message(p,'Start at '..C.ShopNames[def.site]..' [J].'); return end
+  local _,h,r=rig(p); if not r or (s.captureUntil or 0)>clock() then return end
+  local vehicle=carFor(h)
+  if vehicle and id=='Fitness' then message(p,'Exit your car before starting the fitness circuit.'); return end
+  local driver=driverCar(p,h); local startPosition=driver and driver.PrimaryPart.Position or r.Position
+  local origin,near=nearestSite(def.site,vehicle and vehicle.PrimaryPart.Position or r.Position)
+  if not origin or near>(vehicle and 18 or 12) then message(p,'Start at '..C.ShopNames[def.site]..' [J].'); return end
   local now=clock(); local ready=s.jobCooldown and s.jobCooldown[id] or 0
   if now<ready then message(p,'Next job available in '..math.ceil(ready-now)..'s.'); return end
   local status,psl,appeal=C.Stats(s.d)
@@ -13603,7 +13637,7 @@ do
   end
   if #points==0 then return end
   s.job={id=id,points=points,index=1,started=now,deadline=now+limit,stat=stat,distance=distance,
-   lastPos=r.Position,lastSample=now,stageAt=now,holdProgress=0,modelRivals=modelRivals,course=coursePositions,hits=0,round=0}
+   lastPos=startPosition,lastSample=now,stageAt=now,holdProgress=0,modelRivals=modelRivals,course=coursePositions,hits=0,round=0}
   message(p,def.name..' STARTED - follow the gold marker.'); send(p,s)
  end
  function Jobs.timing(p,s,id)
@@ -14087,6 +14121,25 @@ end
 -- Server validated transaction dispatcher. The client never supplies costs, rewards or damage.
 local function transact(p,s,action,id,extra)
  if (s.captureUntil or 0)>clock() or type(id)~='string' or #id>64 then return end
+ if action=='OpenNearbyShop' then
+  local _,h=rig(p); if not h or not carFor(h) then return end
+  local pos=posOf(p); if not pos then return end
+  local nearest,dist=nil,18
+  for _,shop in ipairs(shops) do
+   local d=(shop.position-pos).Magnitude
+   if d<=dist then nearest,dist=shop,d end
+  end
+  if nearest and interact(p,s,nearest.kind,true) then
+   local kind=nearest.kind
+   send(p,s); update:FireClient(p,'Shop',(kind=='Tower' or kind=='Hotel' or kind=='Marina') and 'Jobs' or kind)
+  else message(p,'Drive closer to a shop terminal [G].') end
+  return
+ end
+ -- Do not silently ignore physical purchases/equipment changes while seated.
+ if action=='Buy' or action=='Equip' or action=='Sell' or action=='Insure' or action=='BuyCar' or action=='Recall' or action=='Deposit' or action=='Withdraw' or action=='Challenge' then
+  local _,h=rig(p)
+  if carFor(h) then message(p,'Exit your car to complete this shop transaction.'); return end
+ end
  local item=C.Items[id]
  if action=='JobTiming' then Jobs.timing(p,s,id)
  elseif action=='JobStart' then Jobs.start(p,s,id)
