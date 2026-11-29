@@ -2224,10 +2224,21 @@ function Jobs.policeStation()
 	end
 	return Vector3.new(0,0,0)
 end
+-- ServerStorage keeps precise police intelligence off other clients.
+function Jobs.policeForget(s)
+	if s.policeRecord then s.policeRecord:Destroy(); s.policeRecord=nil end
+end
 function Jobs.policePublish(p,s)
-	p:SetAttribute('MoggPoliceIntel',s.policeIntel)
-	p:SetAttribute('MoggPolicePhase',s.policePhase)
-	p:SetAttribute('MoggPoliceStation',s.wanted>0 and Jobs.policeStation() or nil)
+	if s.wanted<=0 then Jobs.policeForget(s); return end
+	local folder=SS:FindFirstChild('MoggPoliceIntelligence')
+	if not folder then folder=Instance.new('Folder'); folder.Name='MoggPoliceIntelligence'; folder.Parent=SS end
+	local record=s.policeRecord
+	if not record or record.Parent~=folder then
+		record=Instance.new('Folder'); record.Name=tostring(p.UserId); record.Parent=folder; s.policeRecord=record
+	end
+	record:SetAttribute('Position',s.policeIntel)
+	record:SetAttribute('Phase',s.policePhase)
+	record:SetAttribute('Station',Jobs.policeStation())
 end
 function Jobs.policeSight(p,s,pos,now,close)
 	if s.wanted<=0 or not pos then return end
@@ -2672,7 +2683,7 @@ Players.PlayerAdded:Connect(startPlayer)
 for _,p in ipairs(Players:GetPlayers()) do task.spawn(startPlayer,p) end
 Players.PlayerRemoving:Connect(function(p)
 	local s=states[p]; if not s then return end
-	s.closing=true; Jobs.release(p,s); Jobs.leaveRoom(p,s,false); Jobs.clearPose(p,s); clearPolice(p); save(p,s,true); states[p]=nil
+	s.closing=true; Jobs.release(p,s); Jobs.leaveRoom(p,s,false); Jobs.clearPose(p,s); clearPolice(p); Jobs.policeForget(s); save(p,s,true); states[p]=nil
 end)
 game:BindToClose(function()
 	local pending=0
