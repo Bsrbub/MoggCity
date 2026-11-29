@@ -1824,7 +1824,7 @@ do
 			end
 		end
 		if cp.mode=='enter' then Jobs.openRoom(p,s,j,cp,r,h,now)
-		elseif cp.mode=='leave' then Jobs.leaveRoom(p,s,true); j.escaped=s.wanted==0 and not s.raidPoliceAt; if s.wanted>0 then s.pursuitEnd=math.min(s.pursuitEnd,now+40) end; j.deadline=now+math.max(85,math.ceil(j.distance/28)+50); if s.bounty then s.bounty.expires=j.deadline end end
+		elseif cp.mode=='leave' then Jobs.leaveRoom(p,s,true); j.escaped=s.wanted==0 and not s.raidPoliceAt; if s.wanted>0 then s.pursuitEnd=math.min(s.pursuitEnd,now+40) end; j.deadline=now+math.max(85,math.ceil(j.distance/28)+50)+(s.raidPoliceAt and math.max(0,s.raidPoliceAt-now) or 0); if s.bounty then s.bounty.expires=j.deadline end end
 		j.holdProgress=j.holdProgress+math.min(dt,.25)
 		if j.holdProgress<cp.hold then return end
 		if j.id=='Race' and j.index==1 then
@@ -2044,7 +2044,7 @@ mogCivilian=function(p,n)
 	effect('Mog',pos,n.pos+Vector3.new(0,2,0),1); message(p,'MOGGED! +$'..reward..'  /  +Aura'); changed(p,s)
 end
 local function policeFor(p)
-	local n=0; for _,a in pairs(npcs) do if a.police and a.owner==p and not a.flight then n=n+1 end end; return n
+	local n=0; for _,a in pairs(npcs) do if a.police and not a.security and not a.roomPolice and a.owner==p and not a.flight then n=n+1 end end; return n
 end
 local function clearPolice(p)
 	local bridge=SS:FindFirstChild('MoggPoliceTraffic'); if bridge then bridge:Fire('Clear',p) end
@@ -2294,7 +2294,7 @@ local function transact(p,s,action,id,extra)
 			local kind=nearest.kind
 			send(p,s); update:FireClient(p,'Shop',action=='OpenRaidMenu' and ('Raids:'..kind) or (action=='OpenJobMenu' or kind=='Tower' or kind=='Hotel' or kind=='Marina') and ('Jobs:'..kind) or kind)
 		elseif action=='OpenJobMenu' then send(p,s); update:FireClient(p,'Shop','Jobs')
-		else message(p,'Drive closer to a shop terminal [G].') end
+		else message(p,action=='OpenRaidMenu' and 'Stand near a business entrance to view its raids [R].' or 'Drive closer to a shop terminal [G].') end
 		return
 	end
 	-- Do not silently ignore physical purchases/equipment changes while seated.
@@ -2664,7 +2664,7 @@ end
 local function spawnPolice(p,s)
 	if s.raidRoom then return end
 	local pos=posOf(p); if not pos or s.wanted==0 or clock()<(s.nextPolice or 0) then return end
-	local policeCount=0; for _,n in pairs(npcs) do if n.police then policeCount=policeCount+1 end end
+	local policeCount=0; for _,n in pairs(npcs) do if n.police and not n.security and not n.roomPolice then policeCount=policeCount+1 end end
 	local _,h=rig(p); local driving=carFor(h)~=nil
 	local footPressure=not driving and clock()<(s.footPressureUntil or 0)
 	local cap=driving and math.min(5,s.wanted+1) or math.min(7,s.wanted+1+(s.wanted>=3 and 1 or 0))
