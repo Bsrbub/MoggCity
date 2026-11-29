@@ -1573,6 +1573,23 @@ do
 			round=j.round or 0,rounds=cp.rounds,hits=j.hits or 0,escaped=j.escaped==true,alarmed=j.alarmed==true,
 			timingServer=j.timingAt and W:GetServerTimeNow()+j.timingAt-now or nil}
 	end
+	-- Travel budgets account for detours, traffic and ordinary starter speed.
+	-- Only sport and explicitly time-sensitive deliveries keep tight timings.
+	function Jobs.travelBudget(id,cp,from)
+		local d=flat(cp.position-from).Magnitude
+		if cp.mode=='run' then return math.max(12,math.ceil(d/12)+13) end
+		if id=='Race' and cp.mode=='race' then return math.max(45,math.ceil(d/15)+35) end
+		if cp.mode=='guard' then return 75 end
+		if cp.mode=='escape' or cp.requiresEscape then return math.max(85,math.ceil(d/8)+45) end
+		if cp.roomOffset and cp.mode~='leave' then return math.max(40,math.ceil(d/8)+28) end
+		local speed,margin,factor
+		if cp.mode=='carStop' then
+			speed=18; margin=30; factor=1.5
+			if id=='Taxi' or id=='Delivery' or id=='Courier' then speed=23; margin=22; factor=1.4 end
+		elseif id=='Delivery' or id=='Courier' then speed=12; margin=20; factor=1.35
+		else speed=11; margin=35; factor=1.5 end
+		return math.max(margin+8,math.ceil(d*factor/speed)+margin)
+	end
 	function Jobs.start(p,s,id)
 		local def=C.Jobs[id]; if not def then return end
 		if s.job then message(p,'Finish or cancel your active job first.'); return end
@@ -1768,10 +1785,19 @@ do
 			end
 			distance=totalDistance
 		end
-		if id~='Race' and not def.crime then limit=math.max(65,math.ceil(distance/((id=='Fitness' or id=='Strength') and 13 or 29))+#points*13+22)
-		elseif def.crime then limit=math.max(100,math.ceil(distance/25)+#points*13+35) end
+		-- Give the entire mission at least the sum of its travel windows and
+		-- separate activity allowances, so the global timer cannot cut a leg short.
+		if id~='Race' then
+			local total=0; local previous=startPosition
+			for _,cp in ipairs(points) do
+				local allowance=cp.mode=='guard' and 60 or cp.mode=='lock' and 100 or cp.activity and 45 or cp.mode=='challenge' and 35 or cp.hold+8
+				total+=Jobs.travelBudget(id,cp,previous)+allowance
+				previous=cp.position
+			end
+			limit=math.max(def.crime and 220 or 120, total+25)
+		else limit=math.max(limit,Jobs.travelBudget(id,points[1],startPosition)+30) end
 		s.job={id=id,points=points,index=1,started=now,deadline=now+limit,stat=stat,distance=distance,
-			lastPos=startPosition,lastSample=now,stageAt=now,holdProgress=0,modelRivals=modelRivals,course=coursePositions,hits=0,round=0,comfort=100,guardKills=0,travelDeadline=now+math.max(12,math.ceil(flat(points[1].position-startPosition).Magnitude/((id=='Fitness' or id=='Strength') and 12 or 22))+13)}
+			lastPos=startPosition,lastSample=now,stageAt=now,holdProgress=0,modelRivals=modelRivals,course=coursePositions,hits=0,round=0,comfort=100,guardKills=0,travelDeadline=now+Jobs.travelBudget(id,points[1],startPosition)}
 		message(p,def.name..' STARTED - follow the gold marker.'); send(p,s)
 	end
 	function Jobs.timing(p,s,id)
@@ -1987,7 +2013,7 @@ do
 			local q=cp.siteRoom.cf:PointToObjectSpace(r.Position)
 			if math.abs(q.X)>cp.siteRoom.w/2-1 or math.abs(q.Z)>cp.siteRoom.d/2-1 then return end
 			if not Jobs.openRoom(p,s,j,cp,r,h,now) then return end
-		elseif cp.mode=='leave' then Jobs.leaveRoom(p,s,true); j.escaped=s.wanted==0 and not s.raidPoliceAt; j.deadline=now+math.max((s.wanted>0 or s.raidPoliceAt) and 270 or 85,math.ceil(j.distance/28)+50)+(s.raidPoliceAt and math.max(0,s.raidPoliceAt-now) or 0); if s.bounty then s.bounty.expires=j.deadline end end
+		elseif cp.mode=='leave' then Jobs.leaveRoom(p,s,true); j.escaped=s.wanted==0 and not s.raidPoliceAt; j.deadline=now+math.max((s.wanted>0 or s.raidPoliceAt) and 270 or 85,Jobs.travelBudget(j.id,j.points[#j.points],r.Position)+30)+(s.raidPoliceAt and math.max(0,s.raidPoliceAt-now) or 0); if s.bounty then s.bounty.expires=j.deadline end end
 		j.holdProgress=j.holdProgress+math.min(dt,.25)
 		if j.holdProgress<cp.hold then return end
 		if j.id=='Race' and j.index==1 then
@@ -2011,7 +2037,7 @@ do
 			message(p,'LOOT RECOVERED - reach the exit.')
 		end
 		Jobs.release(p,s); j.paused=false
-		j.index=j.index+1; j.arrived=false; j.stageAt=now; local nextCp=j.points[j.index]; j.travelDeadline=nextCp and now+math.max(12,math.ceil(flat(nextCp.position-j.lastPos).Magnitude/((j.id=='Fitness' or j.id=='Strength') and 12 or 22))+13) or nil; j.holdProgress=0; j.round=0; j.stageHits=0; j.timingAt=nil; j.nextTiming=nil; j.lock=nil; j.nextLock=nil; j.poseActive=false; j.activity=nil
+		j.index=j.index+1; j.arrived=false; j.stageAt=now; local nextCp=j.points[j.index]; j.travelDeadline=nextCp and now+Jobs.travelBudget(j.id,nextCp,j.lastPos) or nil; j.holdProgress=0; j.round=0; j.stageHits=0; j.timingAt=nil; j.nextTiming=nil; j.lock=nil; j.nextLock=nil; j.poseActive=false; j.activity=nil
 		if j.id=='Taxi' then message(p,j.index%2==0 and 'Passenger aboard. Drive to the drop-off.' or 'Passenger delivered. Pick up the next fare.') end
 		send(p,s)
 	end
