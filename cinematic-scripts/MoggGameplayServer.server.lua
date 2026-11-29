@@ -1272,7 +1272,7 @@ do
 		local car=driverCar(p,h); local pos=car and car.PrimaryPart.Position or r.Position
 		if flat(pos-cp.position).Magnitude>cp.radius or math.abs(pos.Y-cp.position.Y)>7 then return end
 		if cp.mode=='carStop' then
-			if not car or (j.car and j.car~=car) or math.abs(tonumber(car:GetAttribute('Speed')) or 999)>5 then return end
+			if not car or (j.car and j.car~=car) or math.abs(tonumber(car:GetAttribute('Speed')) or 999)>5 or (cp.requiresEscape and (s.wanted>0 or not j.escaped)) then return end
 		elseif carFor(h) or h.MoveDirection.Magnitude>.2 or flat(r.AssemblyLinearVelocity).Magnitude>5 then return end
 		local choice=extra.choice; if a.options[choice]=='' or not a.options[choice] then return end
 		local hit=choice==a.correct
@@ -1361,7 +1361,7 @@ do
 		local j=s.job; if not j then return nil end
 		local cp=j.points[j.index]; if not cp then return nil end
 		return {id=j.id,name=C.Jobs[j.id].name,objective=cp.mode=='guard' and ('SECURITY '..math.min(j.guardKills or 0,cp.kills)..'/'..cp.kills) or cp.name,position=cp.position,mode=cp.mode,
-			index=j.index,total=#j.points,radius=cp.radius,sprint=cp.sprint==true,remaining=math.max(0,math.ceil(j.deadline-now)),
+			index=j.index,total=#j.points,radius=cp.radius,sprint=cp.sprint==true,requiresEscape=cp.requiresEscape==true,remaining=math.max(0,math.ceil(j.deadline-now)),
 			hold=cp.hold,holdProgress=math.min(cp.hold,j.holdProgress or 0),raceTime=j.raceStarted and now-j.raceStarted or nil,
 			rivalTime=j.rivalTime,course=j.id=='Race' and j.course or nil,
 			timing=j.timingAt and math.max(0,j.timingAt-now) or nil,window=cp.mode=='challenge' and (j.timingWindow or .48) or nil,
@@ -1508,7 +1508,9 @@ do
 			if handoff then
 				distance+=(handoff.position-last).Magnitude; last=handoff.position
 			else last=nearby() end
-			local exit=checkpoint(last,'Deliver recovered loot','escape',10,0); exit.activity='handoff'; points[#points+1]=exit
+			local exit=checkpoint(last,'Deliver recovered loot','escape',10,0); exit.activity='handoff'
+			if kind=='Auto' then exit.mode='carStop'; exit.radius=12; exit.requiresEscape=true; exit.name='Bring recovered mod chip in a vehicle' end
+			points[#points+1]=exit
 		end
 		if #points==0 then return end
 		if id=='Fitness' then
@@ -1679,7 +1681,7 @@ do
 			allowed=allowed and not carFor(h)
 			if allowed and (cp.mode=='pose' or cp.mode=='loot') then allowed=h.MoveDirection.Magnitude<.1 and moved/dt<4 end
 		end
-		if cp.mode=='escape' then allowed=allowed and j.escaped==true and s.wanted==0 end
+		if cp.mode=='escape' or cp.requiresEscape then allowed=allowed and j.escaped==true and s.wanted==0 end
 		if cp.mode=='guard' then
 			allowed=(j.guardKills or 0)>=(cp.kills or 2)
 			if not allowed and s.wanted==0 and j.alarmed then Jobs.alarm(p,s,C.Jobs[j.id].heat) end
