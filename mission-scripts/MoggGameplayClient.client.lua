@@ -636,9 +636,10 @@ do
 		if active and not jobUI.activityOpen then if menuKind then closeMenu() end; stopHolding() end
 		jobUI.activityOpen=active; actionPanel.Visible=active
 		if not active then return end
-		local t=W:GetServerTimeNow(); local ready=t>=a.readyAt and a.progress<a.goal
+		local t=W:GetServerTimeNow(); local ready=t>=a.readyAt and a.progress<a.goal and (a.kind~='pose' or t<=a.readyAt+2.8)
 		activityTitle.Text=a.name; activityPrompt.Text=a.progress>=a.goal and 'COMPLETE!' or a.prompt
-		activityStatus.Text=string.format('%d/%d  |  %.1fs  |  %d/5 mistakes',a.progress,a.goal,math.max(0,a.deadline-t),a.misses)
+		local timeLeft=a.kind=='pose' and math.min(a.deadline-t,a.readyAt+2.8-t) or a.deadline-t
+		activityStatus.Text=string.format('%d/%d  |  %.1fs  |  %d/5 mistakes',a.progress,a.goal,math.max(0,timeLeft),a.misses)
 		local meter=a.kind=='photo' or a.kind=='strength'
 		activityTrack.Visible=meter
 		if meter then
@@ -652,7 +653,7 @@ do
 			b.Text=option and ('['..i..'] '..option) or ''; b.BackgroundColor3=ready and Color3.fromRGB(52,88,82) or palette.line
 			b.Active=ready; b.AutoButtonColor=ready
 		end
-		activityHelp.Text=a.progress>=a.goal and 'Preparing next objective...' or not ready and 'Get ready...' or meter and 'Press the requested button when the cursor is green.' or 'Choose the correct response.  1 / 2 / 3'
+		activityHelp.Text=a.progress>=a.goal and 'Preparing next objective...' or not ready and 'Get ready...' or meter and 'Press the requested button when the cursor is green.' or a.kind=='cargo' and 'Plan ahead: every parcel must fit.  1 / 2 / 3' or 'Choose the correct response.  1 / 2 / 3'
 	end
 	local timingButton=button(panel,'Y / Z  TIMING',UDim2.fromOffset(10,118),UDim2.fromOffset(254,29),jobUI.submitTiming,palette.line); timingButton.Visible=false
 	-- Centered arcade circuit, with visible energy and a moving interference column.
@@ -838,7 +839,7 @@ do
 		objective.Text=string.format('%d/%d  %s',j.index,j.total,j.objective)
 		if j.mode=='challenge' then objective.Text=objective.Text..'  '..(j.round or 0)..'/'..(j.rounds or 0) elseif j.mode=='lock' then objective.Text=objective.Text..'  '..(j.round or 0)..'/'..(j.rounds or 0) elseif j.mode=='escape' and not j.escaped then objective.Text='LOOT UNSECURED - ESCAPE POLICE FIRST' end
 		anchor.Position=j.position+Vector3.new(0,5,0)
-		local diameter=j.mode=='race' and 22 or j.mode=='carStop' and 20 or j.mode=='loot' and 14 or 17
+		local diameter=j.mode=='run' and (j.radius or 10)*2 or j.mode=='race' and 22 or j.mode=='carStop' and (j.radius or 10)*2 or j.mode=='loot' and 14 or 17
 		ring.Size=Vector3.new(.14,diameter,diameter); ring.CFrame=CFrame.new(j.position+Vector3.new(0,.15,0))*CFrame.Angles(0,0,math.pi/2)
 		local _,h,r=rig(); if not r then distance.Text=''; return end
 		local at=r.Position; if driving and h.SeatPart and h.SeatPart.Parent.PrimaryPart then at=h.SeatPart.Parent.PrimaryPart.Position end
@@ -850,7 +851,7 @@ do
 		else arrow.Text='•'; arrow.Rotation=0 end
 		local detail=j.hold and j.hold>0 and (j.holdProgress or 0)>0 and string.format('  /  HOLD %.1f/%.1fs',j.holdProgress,j.hold) or j.raceTime and string.format(' / %.1fs vs %ds',j.raceTime+(now-lastStateAt),j.rivalTime or 0) or ''
 		distance.Text=math.floor(d+.5)..' studs'..detail..(j.comfort and (' / COMFORT '..j.comfort..'%') or '')
-		tag.Text='▼  '..math.floor(d+.5)..' studs\n'..(j.mode=='race' and 'CHECKPOINT' or j.mode=='carStop' and 'STOP HERE' or 'JOB TARGET')
+		tag.Text='▼  '..math.floor(d+.5)..' studs\n'..(j.mode=='race' and 'CHECKPOINT' or j.mode=='carStop' and 'STOP HERE' or j.sprint and 'SPRINT THROUGH' or 'JOB TARGET')
 	end
 end
 -- 1.4.5: Render a tiny static 3D city plan with a top-down camera. The
