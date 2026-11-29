@@ -1149,15 +1149,23 @@ do
 		end
 		local cache=s.jobPoseCache
 		if not kind then if cache then Jobs.clearPose(p,s) end; return end
-		if not cache or cache.char~=char or cache.kind~=kind then
-			Jobs.clearPose(p,s); cache={char=char,kind=kind,joints={}}
+		if not cache or cache.char~=char then
+			Jobs.clearPose(p,s); cache={char=char,joints={}}
 			for _,m in ipairs(char:GetDescendants()) do
 				if m:IsA('Motor6D') and m.Part0 and m.Part1 then
 					local name=m.Name:lower():gsub('[ _]','')
 					if name:find('shoulder') or name:find('elbow') or name=='neck' or name=='waist' then cache.joints[m]=m.C0 end
 				end
 			end
-			s.jobPoseCache=cache; char:SetAttribute('MoggJobPose',kind); buildMissionProps(char,kind)
+			s.jobPoseCache=cache
+		end
+		if cache.kind~=kind then
+			cache.kind=kind; char:SetAttribute('MoggJobPose',kind)
+			local propKind=(kind=='liftL' or kind=='liftR' or kind=='workout') and 'weights' or kind
+			if cache.propKind~=propKind then
+				cache.propKind=propKind; local props=char:FindFirstChild('MoggMissionProps'); if props then props:Destroy() end
+				buildMissionProps(char,kind)
+			end
 		end
 		local sway=math.sin(now*3)*.07; local lift=(s.jobPoseUntil or 0)>now and math.sin(math.pi*math.clamp(1-((s.jobPoseUntil or now)-now)/.65,0,1)) or 0
 		for motor,base in pairs(cache.joints) do if motor.Parent then
@@ -1167,14 +1175,14 @@ do
 				if kind=='workout' or kind=='liftL' or kind=='liftR' then
 					local active=(kind=='liftL' and side==-1) or (kind=='liftR' and side==1)
 					x=active and 25+lift*65 or 12; z=side*(active and 35 or 18)
-				elseif kind=='flex' then z=side*(87+sway*25); x=18
+				elseif kind=='flex' then z=side*((h.RigType==Enum.HumanoidRigType.R6 and 132 or 87)+sway*25); x=12
 				elseif kind=='model' then z=side*(side==1 and 58 or 17); x=side==1 and 16 or 24; y=side*12
 				elseif kind=='hero' then z=side*35; x=-12
 				elseif kind=='wave' then z=side*(side==1 and 125+sway*80 or 18); x=side==1 and 20 or 8
 				elseif kind=='photo' then x=side==1 and 105 or 75; z=side*14
 				else x=58+sway*15; z=side*12 end
 			elseif name:find('elbow') then
-				if kind=='flex' then x=105 elseif kind=='liftL' or kind=='liftR' then
+				if kind=='flex' then z=side*95; x=12 elseif kind=='liftL' or kind=='liftR' then
 					x=((kind=='liftL' and side==-1) or (kind=='liftR' and side==1)) and 25+lift*95 or 18
 				elseif kind=='workout' then x=18
 				elseif kind=='hero' or kind=='model' then x=55
@@ -1258,7 +1266,7 @@ do
 		if flat(pos-cp.position).Magnitude>cp.radius or math.abs(pos.Y-cp.position.Y)>7 then return end
 		if cp.mode=='carStop' then
 			if not car or (j.car and j.car~=car) or math.abs(tonumber(car:GetAttribute('Speed')) or 999)>5 then return end
-		elseif carFor(h) or h.MoveDirection.Magnitude>.2 then return end
+		elseif carFor(h) or h.MoveDirection.Magnitude>.2 or flat(r.AssemblyLinearVelocity).Magnitude>5 then return end
 		local choice=extra.choice; if a.options[choice]=='' or not a.options[choice] then return end
 		local hit=choice==a.correct
 		if a.kind=='pose' and now>a.readyAt+2.8 then return end
@@ -1614,7 +1622,7 @@ do
 		end
 		if cp.mode=='escape' then allowed=allowed and j.escaped==true and s.wanted==0 end
 		if cp.mode=='challenge' or (cp.activity and cp.mode~='carStop') then allowed=allowed and h.MoveDirection.Magnitude<.15 and moved/dt<4 end
-		if cp.mode=='run' then allowed=allowed and h.MoveDirection.Magnitude>.2 and flat(r.AssemblyLinearVelocity).Magnitude>=(cp.sprint and 10 or 7) end
+		if cp.mode=='run' then allowed=allowed and flat(r.AssemblyLinearVelocity).Magnitude>=(cp.sprint and 10 or 7) and moved/dt>=4 end
 		j.poseActive=allowed and (cp.mode=='challenge' or cp.mode=='pose' or cp.mode=='lock' or cp.mode=='loot' or cp.activity~=nil)
 		if j.activity and not j.activity.done and W:GetServerTimeNow()>=j.activity.deadline then Jobs.cancel(p,s,'Job failed: activity time expired.'); return end
 		-- The timer continues even when a player walks away. No free rerolls.
