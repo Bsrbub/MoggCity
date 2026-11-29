@@ -1,0 +1,2622 @@
+-- ServerScriptService / Services / MoggGameplayServer (Script)
+-- MOGG CITY GAMEPLAY 1.7: authoritative economy, combat, NPCs, pursuit and loot.
+local Players=game:GetService('Players')
+local RS=game:GetService('ReplicatedStorage')
+local SS=game:GetService('ServerStorage')
+local W=game:GetService('Workspace')
+local Run=game:GetService('RunService')
+local DS=game:GetService('DataStoreService')
+local PFS=game:GetService('PathfindingService')
+local Http=game:GetService('HttpService')
+print('[Mogg 1.8] Server boot')
+RS:SetAttribute('MoggGameplayBoot','Server starting')
+local function builtinConfig()
+	-- ReplicatedStorage / MoggConfig (ModuleScript)
+	-- All game values are also evaluated by the server, never trusted from a client.
+	local C = {}
+	C.Version = '1.6'
+	C.StartCash = 500 -- matches current published project setting
+	C.PursuitSeconds = 120
+	C.ProtectionSeconds = 0
+	C.Thresholds = {20, 30, 40, 50, 60}
+	C.MaxAura = 65
+	C.AuraDecay = 0.32
+	C.Rarities = {'Common','Uncommon','Rare','Epic','Legendary','Mythic','Transcendent'}
+	C.Colors = {'#A6ADB5','#72C28B','#65A8F0','#B38AEF','#F4BF57','#F06B68','#F084DD'}
+	C.TierBonus = {3,6,10,15,22,32,45}
+	C.TierPrice = {0,250,900,2400,6500,15000,35000}
+	C.TierDamage = {1,1.20,1.43,1.68,1.94,2.22,2.52}
+	C.Slots = {'Eyes','Jaw','Cheeks','Brows','Hair','Frame','Muscle','Height','Style'}
+	C.SlotData = {
+		Eyes={category='PSL',shop='Clinic',names={'Basic Hunter Eyes','Sharp Hunter Eyes','Predator Eyes','Laser Hunter Eyes','Divine Hunter Eyes','Ascended Hunter Eyes','Reality Breaking Eyes'}},
+		Jaw={category='PSL',shop='Clinic',names={'Basic Jawline','Angular Jaw','Titanium Chin','Diamond Jaw','Monolith Jaw','Continental Chin','Reality Breaking Jaw'}},
+		Cheeks={category='PSL',shop='Clinic',names={'Basic Cheekbones','Sharp Cheekbones','Crystal Cheeks','Diamond Cheekbones','Titanium Cheeks','Celestial Cheeks','Omni Cheekbones'}},
+		Brows={category='PSL',shop='Barber',names={'Basic Brows','Alpha Brows','Precision Brows','Shock Brows','Royal Brows','Thunder Brows','Infinity Brows'}},
+		Hair={category='PSL',shop='Barber',names={'Basic Hair','Volume Hair','Flow Hair','Whip Hair','Crown Hair','Solar Mane','Infinite Mane'}},
+		Frame={category='Appeal',shop='Gym',names={'Basic Frame','Frame Extender','Wide Frame','Industrial Shoulders','Titan Frame','Atlas Frame','Planetary Frame'}},
+		Muscle={category='Appeal',shop='Gym',names={'Basic Muscle','Muscle Boost','Power Muscle','Titan Muscle','Olympian Muscle','Colossal Muscle','Universal Muscle'}},
+		Height={category='Appeal',shop='Mall',names={'Basic Height','Height Booster','HeightMaxx XL','Tower Boost','Skyline Height','Colossal Height','Stratosphere Height'}},
+		Style={category='Status',shop='Mall',names={'Basic Outfit','Premium Outfit','Designer Fit','Luxury Fit','Royal Fit','Icon Collection','Global Ambassador Fit'}},
+	}
+	C.Items = {}
+	for _,slot in ipairs(C.Slots) do
+		local d=C.SlotData[slot]
+		for tier,name in ipairs(d.names) do
+			local id=slot..'_'..tier
+			C.Items[id]={id=id,slot=slot,tier=tier,name=name,category=d.category,shop=d.shop,price=C.TierPrice[tier],bonus=C.TierBonus[tier],rarity=C.Rarities[tier]}
+		end
+	end
+	C.CarOrder={'Sedan','SUV','SportsCar','Van'}
+	C.Cars={Sedan={price=1300,status=7},SUV={price=3500,status=12},SportsCar={price=8500,status=23},Van={price=2500,status=9}}
+	-- Each ability specifies its owning cosmetic slot and minimum equipped tier.
+	-- Damage for Eye laser is per pulse; pulse interval is .24 seconds.
+	-- One signature power per physical slot. Dodge is a universal utility; Style is passive.
+	C.Abilities={
+		{id='Laser',name='Laser Vision',slot='Eyes',tier=1,damage=6,energy=3,cooldown=.24,range=95,kind='laser',description='Sustained twin eye beams'},
+		{id='Jaw',name='Jaw Slam',slot='Jaw',tier=1,damage=27,energy=10,cooldown=1.45,range=11,kind='cone',knock=35,description='Wide frontal jaw strike'},
+		{id='Charge',name='Frame Charge',slot='Frame',tier=1,damage=25,energy=12,cooldown=2.4,range=23,kind='charge',knock=42,description='Rush forward through a narrow lane'},
+		{id='Stomp',name='Height Stomp',slot='Height',tier=1,damage=25,energy=17,cooldown=4,range=20,kind='area',slow=1.2,knock=18,description='Ground shockwave slows surrounding foes'},
+		{id='Shield',name='Cheekbone Shield',slot='Cheeks',tier=1,energy=15,cooldown=8,kind='shield',duration=3.5,description='Temporary armor; stronger tiers absorb more'},
+		{id='Smash',name='Muscle Punch',slot='Muscle',tier=1,damage=44,energy=12,cooldown=2.1,range=10,kind='single',knock=45,description='Heavy focused punch against one target'},
+		{id='Brow',name='Brow Lock',slot='Brows',tier=1,damage=8,energy=13,cooldown=4.5,range=40,kind='precision',slow=2.1,description='Precision glare slows one distant target'},
+		{id='Whip',name='Hair Grapple',slot='Hair',tier=1,damage=12,energy=16,cooldown=4,range=17,kind='pull',knock=25,description='Hair pulls nearby enemies toward you'},
+		{id='Dodge',name='Quickstep',slot='Frame',tier=1,universal=true,energy=12,cooldown=3,kind='dodge',range=10,description='Universal evasive movement'},
+	}
+	C.AbilityById={}
+	for _,a in ipairs(C.Abilities) do C.AbilityById[a.id]=a end
+	C.Jobs={
+		Delivery={name='PACKAGE DELIVERY',site='Mall',description='Sort and deliver parcels using matching destination codes at two to four changing businesses.',base=300,max=650},
+		Taxi={name='TAXI DRIVER',site='Auto',description='Board two passengers, drive smoothly and confirm drop-offs. Comfort earns a tip.',base=400,max=850},
+		Model={name='MODEL SHOOT',site='Barber',description='Four landmark shoots in random order. Hit the short gold window three times per venue. Beat the rival score.',base=500,max=2500},
+		Fitness={name='FITNESS CIRCUIT',site='Gym',description='Run randomized gates, keep moving through checkpoints and complete a final workout.',base=350,max=850},
+		Sponsor={name='SPONSOR CONTRACT',site='Clinic',description='Perform requested poses in three live commercials before each shoot timer expires. Requires 25 Status.',base=700,max=3000},
+		Race={name='CITY GRAND PRIX',site='Auto',description='Two laps in a randomly selected direction. Beat the ghost rival in the same car.',base=850,max=2500},
+		Tour={name='LANDMARK TOUR',site='Hotel',description='Frame moving photo subjects at four landmarks and take photos at the right moment.',base=550,max=1100},
+		Cargo={name='MARINA EXPRESS',site='Marina',description='Load cargo into the correct capacity slots, then deliver shipments across the city.',base=550,max=1200},
+		BreakIn={name='CLINIC BREAK-IN',site='Fight',description='Connect two fictional energy circuits before time runs out, collect the artifact and escape the pursuit.',base=1400,max=3000,crime=true,heat=30},
+		BankHeist={name='BANK RAID',site='Fight',description='Connect three increasingly complex energy circuits, escape the two-minute pursuit and deliver your loot.',base=3500,max=6000,crime=true,heat=50},
+		TowerHeist={name='MOGG TOWER RAID',site='Fight',description='Recover a secret prototype from MOGG Tower. Connect four difficult energy circuits while avoiding the moving interference field, then escape the highest wanted level.',base=4500,max=8500,crime=true,heat=60},
+	}
+	C.JobOrder={'Delivery','Taxi','Model','Fitness','Sponsor','Race','Tour','Cargo','BreakIn','BankHeist','TowerHeist'}
+
+	C.Jobs.Courier={name='VIP EXPRESS',site='Hotel',description='Match VIP gift labels at three changing businesses before time runs out.',base=650,max=1400}
+	C.Jobs.Promo={name='STREET PROMOTER',site='Mall',description='React to a director's changing pose requests in three street performances.',base=500,max=1300}
+	C.Jobs.Strength={name='STRENGTH SHOWCASE',site='Gym',description='Complete sets of alternating arm lifts with a controlled rhythm at three venues.',base=550,max=1500}
+	C.Jobs.Patrol={name='VALET INSPECTION',site='Auto',description='Inspect three cars' fictional diagnostic indicators and select the correct repair category.',base=500,max=1350}
+	C.Jobs.AuraRush={name='AURA LAB RAID',site='Fight',description='Connect three fictional energy circuits, collect the artifact and escape the pursuit.',base=2500,max=5500,crime=true,heat=40}
+	C.Jobs.Campaign={name='TOWER CAMPAIGN',site='Tower',description='React to live commercial pose requests at three changing venues.',base=850,max=2000}
+	for _,id in ipairs({'Courier','Promo','Strength','Patrol','AuraRush','Campaign'}) do table.insert(C.JobOrder,id) end
+	C.Upgrades={Armor={name='Reinforced armor',price=2200},Engine={name='Sport engine',price=2800},Handling={name='Grip package',price=1700},Laser={name='Auto-lock laser',price=4500},Pulse={name='Auto-lock pulse cannon',price=7500}}
+	C.UpgradeOrder={'Armor','Engine','Handling','Laser','Pulse'}
+
+	-- Fictional arcade circuit. Bits are north=1, east=2, south=4, west=8.
+	C.Circuit={}
+	function C.Circuit.rotate(mask)
+		return bit32.band(bit32.lshift(mask,1),15)+bit32.rshift(mask,3)
+	end
+	function C.Circuit.scanner(board,serverNow)
+		local elapsed=serverNow-board.epoch
+		if elapsed<0 then return nil end
+		local tick=math.floor(elapsed/board.period)
+		if elapsed-tick*board.period>=board.period*.68 then return nil end
+		return (board.phase+tick*board.direction)%board.size+1
+	end
+	function C.Circuit.trace(board)
+		local n=board.size; local row,col,entry=board.startRow,1,8; local powered={}
+		for _=1,n*n do
+			local index=(row-1)*n+col
+			local mask=board.masks[index]
+			if not mask or powered[index] or bit32.band(mask,entry)==0 then return powered,false end
+			powered[index]=true
+			local exit=mask-entry
+			if exit==1 then row-=1; entry=4
+			elseif exit==2 then col+=1; entry=8
+			elseif exit==4 then row+=1; entry=1
+			elseif exit==8 then col-=1; entry=2
+			else return powered,false end
+			if col==n+1 then return powered,row==board.exitRow and exit==2 end
+			if row<1 or row>n or col<1 or col>n then return powered,false end
+		end
+		return powered,false
+	end
+	C.ShopNames={Tower='MOGG TOWER',Hotel='WATERFRONT HOTEL',Marina='MARINA SERVICES',Jobs='CITY JOBS',Clinic='JAWLINE CLINIC',Barber='BARBERSHOP',Gym='IRON TEMPLE GYM',Mall='MOGG MEGA MALL',Auto='AUTO SHOP',Pawn='PAWN SHOP',Insurance='MOGG INSURANCE',Bank='AURA BANK',Fight='FIGHT CLUB'}
+	function C.Starter()
+		local d={cash=C.StartCash,bank=0,raceBest=0,raceBestVersion=2,owned={},equipped={},insured={},cars={},tuning={},wins=0,mission=false,pendingPursuit=false,protectionExpires=0}
+		for _,slot in ipairs(C.Slots) do local id=slot..'_1'; d.owned[id]=true; d.equipped[slot]=id end
+		return d
+	end
+	function C.Stats(d)
+		local p,a,s=0,0,0
+		for _,slot in ipairs(C.Slots) do
+			local item=C.Items[d.equipped[slot]]
+			if item and d.owned[item.id] then
+				if item.category=='PSL' then p=p+item.bonus elseif item.category=='Appeal' then a=a+item.bonus else s=s+item.bonus end
+			end
+		end
+		local carStatus=0
+		for id in pairs(d.cars) do if C.Cars[id] then carStatus=carStatus+C.Cars[id].status end end
+		-- Saturating wealth: no infinite stat growth from cash. Cash plus bank balance counts.
+		local wealth=math.floor(65*(1-math.exp(-(d.cash+d.bank)/18000)))
+		return math.min(100,s+carStatus+wealth),math.min(100,p),math.min(100,a)
+	end
+	function C.Level(d,aura)
+		local s,p,a=C.Stats(d)
+		return math.floor((s+p+a)/3+(aura or 0)+.5)
+	end
+	function C.Wanted(level)
+		local n=0
+		for i,v in ipairs(C.Thresholds) do if level>=v then n=i end end
+		return n
+	end
+	-- Every tier changes something besides the Mogg score. All values derive from equipped, owned cosmetics.
+	function C.Tier(d,slot)
+		local i=C.Items[d.equipped[slot]]
+		return i and i.slot==slot and d.owned[i.id] and i.tier or 1
+	end
+	function C.Perks(d)
+		local f,h,m,b,hair,ch,style=C.Tier(d,'Frame')-1,C.Tier(d,'Height')-1,C.Tier(d,'Muscle')-1,C.Tier(d,'Brows')-1,C.Tier(d,'Hair')-1,C.Tier(d,'Cheeks')-1,C.Tier(d,'Style')-1
+		return {maxHealth=100+12*f+9*h,walkBonus=.45*h,damage=1+.025*m,resist=.03*ch,regen=10+1.25*hair,cooldown=1-.035*b,mogReward=1+.05*style,knockResist=1-.07*f}
+	end
+	function C.AbilityStats(d,id)
+		local a=C.AbilityById[id]; if not a then return nil end
+		local t=a.universal and 1 or C.Tier(d,a.slot); local p=C.Perks(d)
+		return {tier=t,unlocked=t>=a.tier,damage=(a.damage or 0)*C.TierDamage[t]*p.damage,energy=a.energy,
+			cooldown=a.cooldown*(a.universal and 1 or p.cooldown),range=(a.range or 0)*(1+.035*(t-1)),
+			knock=(a.knock or 0)*(1+.05*(t-1)),duration=a.duration and a.duration*(1+.08*(t-1)) or 0,
+			slow=a.slow and a.slow*(1+.12*(t-1)) or nil,shieldReduction=id=='Shield' and (.55+.025*(t-1)) or 0}
+	end
+	function C.ItemPerk(item)
+		local n=item.tier-1; local pct=math.floor((C.TierDamage[item.tier]-1)*100+.5)
+		if item.slot=='Eyes' then return 'Laser +'..pct..'% damage / range +'..math.floor(n*3.5+.5)..'%'
+		elseif item.slot=='Jaw' then return 'Jaw Slam +'..pct..'% damage / +'..n*5 ..'% knockback'
+		elseif item.slot=='Cheeks' then return 'Damage reduction '..n*3 ..'% / stronger shield duration'
+		elseif item.slot=='Brows' then return 'All cooldowns -'..math.floor(n*3.5+.5)..'% / Brow Lock'
+		elseif item.slot=='Hair' then return string.format('Energy regen +%.2f/s / Hair Grapple',n*1.25)
+		elseif item.slot=='Frame' then return '+'..n*12 ..' max HP / knockback resist '..n*7 ..'%'
+		elseif item.slot=='Muscle' then return 'All damage +'..math.floor(n*2.5+.5)..'% / Muscle Punch +'..pct..'%'
+		elseif item.slot=='Height' then return string.format('+%d max HP / +%.2f walk speed',n*9,n*.45)
+		else return 'Mog cash +'..n*5 ..'% / sponsorship income' end
+	end
+	return C
+end
+local function loadConfig()
+	local module=RS:FindFirstChild('MoggConfig') or RS:WaitForChild('MoggConfig',5)
+	if module and module:IsA('ModuleScript') then
+		local ok,value=pcall(require,module)
+		if ok and type(value)=='table' and value.Version=='1.6' and type(value.Circuit)=='table' and type(value.Starter)=='function' and type(value.Stats)=='function' then return value end
+		warn('[Mogg 1.8] MoggConfig could not be loaded:',tostring(value))
+	else warn('[Mogg 1.8] MoggConfig missing or wrong instance type') end
+	-- Local copy of exactly the same configuration. No client-authoritative state.
+	return builtinConfig()
+end
+local C=loadConfig()
+RS:SetAttribute('MoggGameplayBoot','Config loaded')
+local rng=Random.new()
+local function instance(class,name,parent)
+	local o=Instance.new(class); o.Name=name; o.Parent=parent; return o
+end
+local function rootFolder(parent,name)
+	local old=parent:FindFirstChild(name); if old then old:Destroy() end
+	return instance('Folder',name,parent)
+end
+-- Reuse an existing connection folder: destroying it at boot can leave a client
+-- holding stale RemoteEvents. The server alone owns all handler connections.
+local function ensure(parent,class,name)
+	local o=parent:FindFirstChild(name)
+	if o and not o:IsA(class) then o:Destroy(); o=nil end
+	return o or instance(class,name,parent)
+end
+local remotes=ensure(RS,'Folder','MoggGameplay')
+local request=ensure(remotes,'RemoteEvent','Request')
+local update=ensure(remotes,'RemoteEvent','Update')
+remotes:SetAttribute('Version',C.Version)
+RS:SetAttribute('MoggGameplayBoot','Remotes available')
+local actors=rootFolder(W,'MoggGameplayNPCs')
+local lootRoot=rootFolder(W,'MoggGameplayLoot')
+local stations=rootFolder(W,'MoggGameplayStations')
+local states, npcs, drops, shops, routes = {},{},{},{},{}
+local loading={}
+local Jobs={} -- session-owned job service; all completion and payment on the server
+local MAX_CIVILIANS,MAX_POLICE,MAX_DROPS=28,24,32
+local MAX_MONEY=1000000000
+local clock=os.clock
+local function flat(v) return Vector3.new(v.X,0,v.Z) end
+local function unit(v) return v.Magnitude>.001 and v.Unit or Vector3.new(0,0,-1) end
+local function finite(n) return type(n)=='number' and n==n and math.abs(n)<1e9 end
+local function vector(v) return typeof(v)=='Vector3' and finite(v.X) and finite(v.Y) and finite(v.Z) end
+local function bounded(n) return finite(n) and math.clamp(math.floor(n),0,MAX_MONEY) or 0 end
+local function count(t) local n=0; for _ in pairs(t) do n=n+1 end; return n end
+local function color(hex) return Color3.fromHex(hex) end
+local function rig(p)
+	local char=p.Character; local h=char and char:FindFirstChildOfClass('Humanoid'); local r=char and char:FindFirstChild('HumanoidRootPart')
+	if h and r and h.Health>0 then return char,h,r end
+end
+local function carFor(h)
+	local seat=h and h.SeatPart; local car=seat and seat.Parent
+	if car and car:IsA('Model') and car:GetAttribute('MoggVehicle') and car.PrimaryPart then return car end
+end
+local function posOf(p)
+	local _,h,r=rig(p); if not r then return nil end
+	local car=carFor(h); return car and car.PrimaryPart.Position or r.Position
+end
+local function message(p,text) if p.Parent==Players then update:FireClient(p,'Notice',text) end end
+local function spend(s,n) if s.d.cash<n then return false end; s.d.cash=s.d.cash-n; return true end
+local function addCash(s,n) s.d.cash=math.clamp(s.d.cash+n,0,MAX_MONEY) end
+-- Only recent actions increase police heat; permanent wealth/PSL/Appeal never do.
+local function aura(s,n)
+	s.aura=math.clamp(s.aura+n,0,C.MaxAura)
+	if n>0 then s.lastAuraGain=clock(); s.lastAuraPeak=s.aura end
+end
+local function wantedFromAura(heat)
+	local level=0
+	for i,threshold in ipairs({20,30,40,50,60}) do if heat>=threshold then level=i end end
+	return level
+end
+-- All ordinary mog/PvP cash shares a tiny budget, independent of cosmetic tier.
+-- At most $12 initially, plus $3.60 per minute of play. Jobs are not capped.
+local function mogCash(s,requested)
+	local now=clock()
+	local budget=math.min(12,(s.mogCashBudget or 12)+math.max(0,now-(s.mogCashAt or now))*.06)
+	local paid=math.min(math.max(0,math.floor(requested)),math.floor(budget))
+	s.mogCashBudget=budget-paid; s.mogCashAt=now
+	addCash(s,paid); return paid
+end
+-- Session-owned raid bounties. Clients receive only delayed, quantized positions.
+local Bounty={pairCooldown={},hunterBudget={}}
+function Bounty.power(s)
+	local sum,peak=0,1
+	for _,slot in ipairs(C.Slots) do
+		local best=1; for i=7,2,-1 do if s.d.owned[slot..'_'..i] then best=i; break end end
+		sum+=best; peak=math.max(peak,best)
+	end
+	return .55*peak+.45*sum/#C.Slots
+end
+function Bounty.active(s,now)
+	return s and s.bounty and now<s.bounty.expires
+end
+function Bounty.canFight(attacker,as,victim,vs,now)
+	if Bounty.active(vs,now) then return true end
+	if as.retaliate and (as.retaliate[victim.UserId] or 0)>now then return true end
+	local low=Bounty.power(vs)
+	return not (low<=2.7 and Bounty.power(as)-low>=2)
+end
+function Bounty.updatePosition(p,s,now)
+	local b=s.bounty; if not b then return end
+	if now>=b.expires then s.bounty=nil; return end
+	if now<(b.nextPing or 0) then return end
+	local pos=posOf(p)
+	if pos then
+		local cell=100
+		b.position=Vector3.new(math.floor(pos.X/cell)*cell+cell/2,0,math.floor(pos.Z/cell)*cell+cell/2)
+		b.nextPing=now+12; b.pingAt=now
+	end
+end
+function Bounty.begin(p,s,j,now)
+	local reward=({BreakIn=700,AuraRush=1300,BankHeist=2200,TowerHeist=3500})[j.id] or 700
+	s.bounty={reward=reward,expires=j.deadline,nextPing=0,job=j.id}
+	Bounty.updatePosition(p,s,now)
+	for other,profile in pairs(states) do
+		if other~=p and not profile.closing then message(other,'BOUNTY ALERT: '..p.Name..' / $'..reward..' / Open H for intel.') end
+	end
+	message(p,'BOUNTY ACTIVE: other players can hunt you until handoff!')
+end
+function Bounty.list(p,now)
+	local out={}
+	for other,profile in pairs(states) do
+		local b=profile.bounty
+		if not profile.closing and Bounty.active(profile,now) and b.position then
+			out[#out+1]={id=other.UserId,name=other.Name,reward=b.reward,position=b.position,remaining=math.ceil(b.expires-now),age=math.floor(now-(b.pingAt or now)),own=other==p}
+		end
+	end
+	table.sort(out,function(a,b) if a.reward==b.reward then return a.id<b.id end; return a.reward>b.reward end)
+	while #out>12 do table.remove(out) end
+	return out
+end
+function Bounty.claim(victim,vs,attacker,as,last,maxHealth,now)
+	if not Bounty.active(vs,now) or not as or as.closing or attacker==victim or not last or now-last.time>12 or (last.damage or 0)<maxHealth*.15 then return 0 end
+	local key=tostring(math.min(attacker.UserId,victim.UserId))..':'..tostring(math.max(attacker.UserId,victim.UserId))
+	if now<(Bounty.pairCooldown[key] or 0) then return 0 end
+	local budget=Bounty.hunterBudget[attacker.UserId]
+	if not budget or now>=budget.reset then budget={cash=7000,reset=now+900}; Bounty.hunterBudget[attacker.UserId]=budget end
+	local reward=vs.bounty.reward
+	if budget.cash<reward then return 0 end
+	Bounty.pairCooldown[key]=now+900; budget.cash-=reward
+	addCash(as,reward); as.d.wins+=1
+	return reward
+end
+local function own(s,id) return C.Items[id] and s.d.owned[id]==true end
+local function tier(s,slot) local i=C.Items[s.d.equipped[slot]]; return i and i.tier or 1 end
+local function fallbackEquip(s,slot)
+	local best=slot..'_1'
+	for i=2,#C.Rarities do local id=slot..'_'..i; if own(s,id) then best=id end end
+	s.d.equipped[slot]=best
+end
+local function cleanData(raw)
+	local d=C.Starter(); if type(raw)~='table' then return d end
+	if finite(raw.cash) then d.cash=bounded(raw.cash) end
+	d.bank=bounded(raw.bank); d.wins=bounded(raw.wins); d.raceBest=raw.raceBestVersion==2 and math.min(60000,bounded(raw.raceBest)) or 0; d.raceBestVersion=2
+	d.mission=raw.mission==true; d.pendingPursuit=raw.pendingPursuit==true; d.protectionExpires=0
+	if type(raw.owned)=='table' then for id,v in pairs(raw.owned) do if v==true and C.Items[id] then d.owned[id]=true end end end
+	if type(raw.equipped)=='table' then for _,slot in ipairs(C.Slots) do local id=raw.equipped[slot]; if type(id)=='string' and d.owned[id] and C.Items[id].slot==slot then d.equipped[slot]=id end end end
+	if type(raw.insured)=='table' then for id,v in pairs(raw.insured) do if v==true and d.owned[id] and C.Items[id].tier>1 then d.insured[id]=true end end end
+	if type(raw.cars)=='table' then for id,v in pairs(raw.cars) do if v==true and C.Cars[id] then d.cars[id]=true end end end
+	if type(raw.tuning)=='table' then for id,upgrades in pairs(raw.tuning) do
+			if d.cars[id] and type(upgrades)=='table' then
+				d.tuning[id]={}; for k,v in pairs(upgrades) do if C.Upgrades[k] and v==true then d.tuning[id][k]=true end end
+			end
+		end end
+	return d
+end
+-- Live servers use a session lease. Studio is intentionally isolated from live saves.
+local store
+if not Run:IsStudio() then local ok,result=pcall(function() return DS:GetDataStore('MoggGameplay_v1') end); if ok then store=result end end
+local session=game.JobId..':'..Http:GenerateGUID(false)
+local LEASE=180
+local function load(p)
+	if Run:IsStudio() then return C.Starter(),false end
+	if not store then return nil,false end
+	for i=1,3 do
+		local locked=false
+		local ok,result=pcall(function()
+			return store:UpdateAsync('u_'..p.UserId,function(old)
+				if type(old)=='table' and old.session and old.session~=session and (tonumber(old.expires) or 0)>os.time() then locked=true; return nil end
+				local d=cleanData(type(old)=='table' and old.data or nil)
+				return {data=d,session=session,expires=os.time()+LEASE}
+			end)
+		end)
+		if ok and result and result.session==session then return cleanData(result.data),true end
+		if i<3 and p.Parent==Players then task.wait(2*i) end
+	end
+	return nil,false
+end
+local function save(p,s,release)
+	if not s.persist or not store then return true end
+	if s.saving then
+		if not release then return false end
+		local untilTime=clock()+8
+		while s.saving and clock()<untilTime do task.wait(.1) end
+		if s.saving then return false end
+	end
+	s.saving=true
+	local snapshot=cleanData(s.d)
+	local lost=false
+	local ok,result=pcall(function()
+		return store:UpdateAsync('u_'..p.UserId,function(old)
+			if type(old)~='table' or old.session~=session then lost=true; return nil end
+			if release then return {data=snapshot,expires=0} end
+			return {data=snapshot,session=session,expires=os.time()+LEASE}
+		end)
+	end)
+	s.saving=false
+	if not ok or lost or not result then
+		warn('[Mogg] Save failed:',p.UserId, lost and 'lease lost' or tostring(result))
+		if lost and p.Parent==Players and not s.closing then s.closing=true; p:Kick('Your profile was opened elsewhere. Please rejoin.') end
+		return false
+	end
+	s.lastSave=clock(); return true
+end
+local function snapshot(p,s)
+	local status,psl,appeal=C.Stats(s.d)
+	local n=clock(); local cd={}
+	for id,untilTime in pairs(s.cooldowns) do if untilTime>n then cd[id]=untilTime-n end end
+	return {job=Jobs.snapshot(s,n),bounties=Bounty.list(p,n),bountySelf=Bounty.active(s,n) and s.bounty.reward or 0,disrupted=math.max(0,(s.disruptedUntil or 0)-n),raceBest=s.d.raceBest or 0,cooldowns=cd,counter=math.max(0,(s.counterUntil or 0)-n),cash=s.d.cash,bank=s.d.bank,owned=s.d.owned,equipped=s.d.equipped,insured=s.d.insured,cars=s.d.cars,tuning=s.d.tuning,wins=s.d.wins,
+		status=status,psl=psl,appeal=appeal,level=C.Level(s.d,s.aura),aura=math.floor(s.aura+.5),energy=math.floor(s.energy+.5),
+		wanted=s.wanted or 0,pursuit=math.max(0,math.ceil((s.pursuitEnd or 0)-n)),protection=0,
+		mission=false,contract=0,capture=s.capture and (s.captureUntil or 0)>n and {cash=s.capture.cash,items=s.capture.items,remaining=math.max(0,s.captureUntil-n),id=s.capture.id} or nil,shield=math.max(0,(s.shieldUntil or 0)-n),buff=math.max(0,(s.buffUntil or 0)-n),saved=s.persist}
+end
+local function send(p,s)
+	if p.Parent~=Players or s.closing then return end
+	local data=snapshot(p,s)
+	for _,k in ipairs({'cash','status','psl','appeal','level','wanted'}) do
+		local name='Mogg'..k:sub(1,1):upper()..k:sub(2)
+		if p:GetAttribute(name)~=data[k] then p:SetAttribute(name,data[k]) end
+	end
+	update:FireClient(p,'State',data)
+end
+local function setLeader(p,s)
+	local leader=p:FindFirstChild('leaderstats') or instance('Folder','leaderstats',p)
+	for name,value in pairs({Cash=s.d.cash,Mogg=C.Level(s.d,s.aura)}) do
+		local v=leader:FindFirstChild(name) or instance('IntValue',name,leader); if v:IsA('IntValue') then v.Value=value end
+	end
+end
+local function changed(p,s) send(p,s); setLeader(p,s) end
+-- Shared perks apply on equip and respawn. Preserve HP percentage to prevent swap-healing.
+local function applyPerks(p,s)
+	s.perks=C.Perks(s.d)
+	local char,h=rig(p); if not char then return end
+	local q=s.perks
+	if h.MaxHealth~=q.maxHealth then
+		local ratio=math.clamp(h.Health/math.max(1,h.MaxHealth),0,1)
+		h.MaxHealth=q.maxHealth; h.Health=q.maxHealth*ratio
+	end
+	if s.baseWalkHum~=h then s.baseWalkHum=h; s.originalWalk=h.WalkSpeed end
+	s.baseWalkSpeed=(s.originalWalk or 16)+q.walkBonus
+	h.WalkSpeed=(s.slowUntil or 0)>clock() and math.min(9,s.baseWalkSpeed) or s.baseWalkSpeed
+end
+-- Sculpted, layered cosmetics, welded to the player's existing rig. No collidable cosmetic geometry.
+-- Sculpted skin shell; front is -Z in normalized Head.Size coordinates.
+-- This shell intentionally covers the whole face and skull, with only two
+-- recessed eye openings left visible.
+local function shellGeometry(jaw,cheek)
+	local j=jaw>1 and (.34+.66*(jaw-2)/5) or 0
+	local c=cheek>1 and (.34+.66*(cheek-2)/5) or 0
+	local function smooth(a,b,x)
+		local t=math.clamp((x-a)/(b-a),0,1); return t*t*(3-2*t)
+	end
+	local function signedPow(v,p) return (v<0 and -1 or 1)*math.abs(v)^p end
+	-- Ordered heights prevent overlapping horizontal rings. Width and depth
+	-- describe the undeformed rounded head; only local areas grow with tiers.
+	local rows={
+		{-.485,.13,.16}, {-.470,.25,.29}, {-.450,.35,.38},
+		{-.425,.40,.44}, {-.395,.43,.47}, {-.360,.45,.475},
+		{-.325,.462,.475}, {-.285,.470,.475}, {-.245,.475,.475},
+		{-.205,.478,.476}, {-.165,.480,.476}, {-.125,.480,.476},
+		{-.085,.480,.476}, {-.045,.480,.476}, {-.005,.480,.476},
+		{ .035,.479,.475}, { .075,.478,.475}, { .115,.476,.473},
+		{ .155,.472,.470}, { .195,.468,.468}, { .235,.462,.462},
+		{ .275,.452,.452}, { .315,.438,.438}, { .350,.418,.418},
+		{ .385,.388,.388}, { .420,.325,.325}, { .450,.228,.228},
+		{ .474,.116,.116},
+	}
+	local steps=64; local verts,faces={},{}
+	local function vertex(x,y,z) verts[#verts+1]={x,y,z}; return #verts end
+	local function triangle(a,b,c) faces[#faces+1]=a; faces[#faces+1]=b; faces[#faces+1]=c end
+	local bottom=vertex(0,-.492-.035*j,0)
+	local lowerProfile={.175,.186,.202,.223,.248,.240,.130}
+	for ringIndex,row in ipairs(rows) do
+		for k=0,steps-1 do
+			local theta=2*math.pi*k/steps
+			local sa,co=math.sin(theta),math.cos(theta)
+			local s,q=math.abs(sa),math.max(0,co)
+			local y=row[1]
+			local x=row[2]*signedPow(sa,.72)
+			local z=-row[3]*signedPow(co,.72)
+
+			-- A soft full-head shell so the front is covered instead of leaving the
+			-- default face visible. This is subtle on the sides and stronger on the face.
+			local faceWrap=smooth(.0,.46,q)*(0.40+0.60*(1-math.abs(y)*1.35))
+			z=z-.020*math.max(0,faceWrap)
+
+			-- Fuller lower jaw: broad connection into the face, with the strongest
+			-- growth pointing forward, not flaring sideways like horns.
+			local jawBand=math.exp(-((y+.285)/.135)^2)*smooth(.14,.58,q)*(0.45+0.55*s^.85)*j
+			x=x+signedPow(sa,1)*.030*jawBand
+			z=z-.082*jawBand
+
+			-- Chin volume sits higher and grows forward, with only mild widening.
+			local chinCore=math.exp(-((y+.365)/.105)^2)*smooth(.20,.78,q)*(1-.42*s)*j
+			x=x+signedPow(sa,1)*.015*chinCore
+			z=z-.175*chinCore
+
+			-- Transition from the chin into the lower face to avoid the "hanging on"
+			-- look and keep the mask attached under the mouth area.
+			local chinBlend=math.exp(-((y+.245)/.115)^2)*smooth(.14,.66,q)*(1-.25*s)*j
+			z=z-.070*chinBlend
+
+			-- Save the undeformed cheek surface. The hollow must not cut through it
+			-- into the original head (which would expose pieces of the old face).
+			local cheekBaseZ=z
+			-- Broad cheek pads under the eyes: they lie on the front of the face,
+			-- not as sharp side spikes.
+			local cheekSide=math.exp(-((s-.73)/.17)^2)
+			local cheekHeight=math.exp(-((y-.025)/.11)^2)
+			local cheekFront=smooth(.14,.56,q)
+			local cheekWeight=cheekSide*cheekHeight*cheekFront*c
+			x=x+signedPow(sa,1)*.024*cheekWeight
+			z=z-.092*cheekWeight
+
+			-- Gentle upper-cheek blend so the bones feel integrated into the mask.
+			local midFace=math.exp(-((s-.58)/.22)^2)*math.exp(-((y+.025)/.15)^2)*smooth(.10,.48,q)*c
+			z=z-.040*midFace
+
+			-- Hollow cheeks: a wide, shallow subzygomatic depression running from
+			-- the outer cheek diagonally towards the mouth. The existing zygomatic
+			-- pad above and a subtle lower transition define the valley in real 3D.
+			-- It gets deeper with Cheeks tier only, never with the Jaw tier.
+			if cheek>1 and co>0 then
+				local strength=((cheek-1)/6)^1.08
+				local sideWeight=math.exp(-((s-.69)/.27)^2)*smooth(.14,.46,q)
+				local hollowY=-.170+.115*(s-.69)
+				local hollow=math.exp(-((y-hollowY)/.057)^2)
+				local upper=math.exp(-((y-(hollowY+.105))/.079)^2)
+				local lower=math.exp(-((y-(hollowY-.105))/.065)^2)
+				local window=smooth(-.32,-.27,y)*(1-smooth(-.025,.055,y))
+				-- Shape the depression relative to the surrounding tissue, rather than
+				-- puncturing the mask. Only the cheek relief is reduced, not jaw volume.
+				local blend=strength*sideWeight*window
+				local relief=cheekBaseZ-z
+				local rim=(.100*upper+.061*lower)*(1-.96*hollow)
+				z=cheekBaseZ-relief*(1-.98*blend*hollow)-blend*rim
+			end
+
+			if co>0 then
+				-- Two oval eye openings only. In those regions the shell is pushed back
+				-- inside the head so the eyes remain visible while the rest of the face stays covered.
+				local eyeLeft=math.exp(-(((x+.185)/.092)^2 + ((y-.125)/.098)^2))
+				local eyeRight=math.exp(-(((x-.185)/.092)^2 + ((y-.125)/.098)^2))
+				local eyeHole=math.max(eyeLeft,eyeRight)
+				local eyeMask=smooth(.22,.72,eyeHole)
+				if eyeMask>0 then
+					local recess=-.110
+					z=z+(math.max(z,recess)-z)*eyeMask
+				end
+			end
+
+			-- Shape a nearly planar underside and a steeper front wall, rather
+			-- than stretching the rounded chin. Only Y changes. The first five
+			-- rings form the underside; ring five is the defined chin edge.
+			local drop=lowerProfile[ringIndex] or 0
+			local anterior=smooth(-.62,.65,co)
+			y=y-j*drop*anterior
+			-- The new mouth is drawn on the shell, not on the original head. A tiny
+			-- feathered clearance avoids the old head intersecting the lip surface.
+			if co>0 then
+				local lipZone=(1-smooth(.16,.23,math.abs(x)))*smooth(-.225,-.195,y)*(1-smooth(-.105,-.075,y))
+				z=z+(math.min(z,-.510)-z)*lipZone
+			end
+			vertex(x,y,z)
+		end
+	end
+	local top=vertex(0,.488,0)
+	for k=0,steps-1 do
+		local nextK=(k+1)%steps
+		triangle(bottom,2+k,2+nextK)
+		for ring=0,#rows-2 do
+			local a,b=2+ring*steps+k,2+ring*steps+nextK
+			local d,e=a+steps,b+steps
+			triangle(a,d,e); triangle(a,e,b)
+		end
+		local a,b=2+(#rows-1)*steps+k,2+(#rows-1)*steps+nextK
+		triangle(a,top,b)
+	end
+	return verts,faces
+end
+-- Project the mouth onto the outermost actual triangle in head space.
+-- The projected XY grid is shared by every tier, but Z follows its surface.
+local function mouthSurface(raw,faces,x,y)
+	local best
+	for i=1,#faces,3 do
+		local a,b,c=raw[faces[i]],raw[faces[i+1]],raw[faces[i+2]]
+		local ux,uy=b[1]-a[1],b[2]-a[2]
+		local vx,vy=c[1]-a[1],c[2]-a[2]
+		local det=ux*vy-uy*vx
+		if math.abs(det)>1e-10 then
+			local px,py=x-a[1],y-a[2]
+			local u=(px*vy-py*vx)/det; local v=(ux*py-uy*px)/det
+			if u>=-1e-7 and v>=-1e-7 and u+v<=1+1e-7 then
+				local z=a[3]+u*(b[3]-a[3])+v*(c[3]-a[3])
+				if not best or z<best then best=z end
+			end
+		end
+	end
+	return best and {x,y,best} or nil
+end
+local function mouthLayout(raw,faces,jaw,cheek)
+	local n=(jaw-1)/6; local c=(cheek-1)/6
+	local half=.137+.008*n+.008*c
+	local y0=-.145-.014*n
+	local strips={}
+	-- Narrow closed-mouth crease, subtle upper and lower lip contours.
+	-- Taper to zero at the corners, not a floating oval or a new mouth hole.
+	for _,spec in ipairs({{name='UpperLip',dy=.010,h=.015,depth=.009},{name='LowerLip',dy=-.012,h=.017,depth=.009},{name='MouthLine',dy=0,h=.007,depth=.010}}) do
+		local segments={}
+		local function at(t)
+			local taper=math.max(0,1-t*t)
+			local x=half*t
+			local y=y0+.006*t*t+spec.dy*taper
+			return mouthSurface(raw,faces,x,y)
+		end
+		for i=0,11 do
+			local t0=-1+2*i/12; local t1=-1+2*(i+1)/12; local tm=(t0+t1)*.5
+			local a,b,m=at(t0),at(t1),at(tm)
+			if a and b and m then
+				local taper=math.max(.25,1-tm*tm)
+				segments[#segments+1]={a=a,b=b,m=m,h=spec.h*taper,depth=spec.depth}
+			end
+		end
+		strips[#strips+1]={name=spec.name,segments=segments}
+	end
+	return strips
+end
+-- Cache a bounded number of combined shapes. Each avatar uses one MeshPart
+-- for both slots; a cached template is cloned and resized to the current head.
+local faceMeshCache={}
+local faceMeshWarned=false
+local faceMeshUnavailable=false
+local function scaleFace(v,size)
+	return Vector3.new(v.X*size.X,v.Y*size.Y,v.Z*size.Z)
+end
+local function bakeFace(jaw,cheek)
+	local raw,faces=shellGeometry(jaw,cheek)
+	local mouth=mouthLayout(raw,faces,jaw,cheek)
+	local verts,normal,ids,nids={},{},{},{}
+	local lo=Vector3.new(math.huge,math.huge,math.huge)
+	local hi=Vector3.new(-math.huge,-math.huge,-math.huge)
+	for _,point in ipairs(raw) do
+		local v=Vector3.new(point[1],point[2],point[3])
+		verts[#verts+1]=v; normal[#normal+1]=Vector3.zero
+		lo=Vector3.new(math.min(lo.X,v.X),math.min(lo.Y,v.Y),math.min(lo.Z,v.Z))
+		hi=Vector3.new(math.max(hi.X,v.X),math.max(hi.Y,v.Y),math.max(hi.Z,v.Z))
+	end
+	local center=(lo+hi)*.5; local size=hi-lo
+	local creaseFirst,creaseLast=2+4*64,1+5*64
+	local lowerNormals,upperNormals={},{}
+	local function creaseWeight(i)
+		if jaw<=1 or i<creaseFirst or i>creaseLast then return 0 end
+		local co=math.cos(2*math.pi*(i-creaseFirst)/64)
+		local t=math.clamp((co-.05)/.60,0,1)
+		return t*t*(3-2*t)*(.70+.30*(jaw-2)/5)
+	end
+	for j=1,#faces,3 do
+		local a,b,c=faces[j],faces[j+1],faces[j+2]
+		local n=(verts[b]-verts[a]):Cross(verts[c]-verts[a])
+		normal[a]=normal[a]+n; normal[b]=normal[b]+n; normal[c]=normal[c]+n
+		local group=math.max(a,b,c)<=creaseLast and lowerNormals or upperNormals
+		for _,i in ipairs({a,b,c}) do
+			if creaseWeight(i)>0 then group[i]=(group[i] or Vector3.zero)+n end
+		end
+	end
+	local service=game:GetService('AssetService')
+	local ok,mesh=pcall(function() return service:CreateEditableMesh() end)
+	if not ok or not mesh then
+		faceMeshUnavailable=true
+		error('CreateEditableMesh unavailable: '..tostring(mesh))
+	end
+	local built,result=pcall(function()
+		local lowerIds,upperIds={},{}
+		for i,v in ipairs(verts) do
+			ids[i]=mesh:AddVertex(v-center)
+			local n=normal[i]; local averaged=n.Magnitude>1e-8 and n.Unit or Vector3.new(0,1,0)
+			nids[i]=mesh:AddNormal(averaged)
+			local w=creaseWeight(i)
+			if w>0 then
+				local loN,hiN=lowerNormals[i],upperNormals[i]
+				if loN and hiN and loN.Magnitude>1e-8 and hiN.Magnitude>1e-8 then
+					local lower=averaged:Lerp(loN.Unit,w)
+					local upper=averaged:Lerp(hiN.Unit,w)
+					lowerIds[i]=mesh:AddNormal(lower.Magnitude>1e-8 and lower.Unit or averaged)
+					upperIds[i]=mesh:AddNormal(upper.Magnitude>1e-8 and upper.Unit or averaged)
+				end
+			end
+		end
+		for j=1,#faces,3 do
+			local a,b,c=faces[j],faces[j+1],faces[j+2]
+			local id=mesh:AddTriangle(ids[a],ids[b],ids[c])
+			local group=math.max(a,b,c)<=creaseLast and lowerIds or upperIds
+			mesh:SetFaceNormals(id,{group[a] or nids[a],group[b] or nids[b],group[c] or nids[c]})
+		end
+		local status,content=service:CreateDataModelContentAsync(Content.fromObject(mesh))
+		if status~=Enum.CreateContentResult.Success then error('Mesh baking: '..tostring(status)) end
+		local part=service:CreateMeshPartAsync(content,{CollisionFidelity=Enum.CollisionFidelity.Box,RenderFidelity=Enum.RenderFidelity.Precise})
+		assert(part and part:IsA('MeshPart'),'No baked MeshPart')
+		part.Name='FaceShellTemplate'; part.Archivable=true
+		return part
+	end)
+	mesh:Destroy()
+	if not built then error(result) end
+	return {part=result,center=center,size=size,mouth=mouth}
+end
+local function configureFacePart(piece,head,container,localCF)
+	piece.Color=head.Color; piece.Material=Enum.Material.SmoothPlastic
+	piece.Massless=true; piece.CanCollide=false; piece.CanTouch=false; piece.CanQuery=false; piece.CastShadow=false
+	piece.Anchored=false; piece.CFrame=head.CFrame*localCF
+	local weld=instance('WeldConstraint','Attachment',piece); weld.Part0=head; weld.Part1=piece
+	piece.Parent=container
+end
+local function faceFallback(container,head,slot,t)
+	local n=(t-1)/6; local size=head.Size
+	local function oval(name,a,b,width,height)
+		local p1=scaleFace(a,size); local p2=scaleFace(b,size); local axis=p2-p1
+		local part=Instance.new('Part'); part.Name=name; part.Shape=Enum.PartType.Ball
+		part.Size=Vector3.new(width*size.X,height*size.Y,axis.Magnitude+.085*size.Z)
+		configureFacePart(part,head,container,CFrame.lookAt((p1+p2)*.5,p2))
+	end
+	if slot=='Jaw' then
+		for _,side in ipairs({-1,1}) do
+			oval('Mandible',Vector3.new(side*(.37+.025*n),-.245,-.04),
+				Vector3.new(side*(.245+.02*n),-.40,-.39-.03*n),.16+.025*n,.14+.025*n)
+		end
+		local part=Instance.new('Part'); part.Name='RoundedChin'; part.Shape=Enum.PartType.Ball
+		-- Rounded fallback stretches downwards while keeping the original top,
+		-- width and front depth. It cannot reproduce the mesh's angular contour.
+		local drop=.200*(.34+.66*(t-2)/5)
+		part.Size=scaleFace(Vector3.new(.46+.055*n,.12+.025*n+drop,.27+.09*n),size)
+		configureFacePart(part,head,container,CFrame.new(scaleFace(Vector3.new(0,-.425-drop*.5,-.405-.05*n),size)))
+	else
+		for _,side in ipairs({-1,1}) do
+			oval('ZygomaticArch',Vector3.new(side*.31,-.085,-.40-.018*n),
+				Vector3.new(side*(.44+.02*n),-.035,-.24),.12+.025*n,.105+.02*n)
+		end
+	end
+end
+local function installShellMouth(container,head,template)
+	local folder=instance('Folder','SculptedMouth',container)
+	local skin=head.Color; local size=head.Size
+	local colors={UpperLip=skin:Lerp(Color3.fromRGB(151,96,88),.22),LowerLip=skin:Lerp(Color3.fromRGB(173,112,102),.24),MouthLine=skin:Lerp(Color3.fromRGB(45,28,26),.80)}
+	local function point(v) return Vector3.new(v[1]*size.X,v[2]*size.Y,v[3]*size.Z) end
+	for _,strip in ipairs(template.mouth) do
+		for i,seg in ipairs(strip.segments) do
+			local a,b,m=point(seg.a),point(seg.b),point(seg.m)
+			local axis=b-a
+			if axis.Magnitude>.001 then
+				local right=axis.Unit
+				local up=Vector3.new(0,0,1):Cross(right).Unit
+				local back=right:Cross(up).Unit
+				local depth=math.max(.003,seg.depth*size.Z)
+				-- Centre slightly outside the actual triangle so the back intersects
+				-- the skin. Short overlapping segments follow curvature at the corners.
+				local offset=strip.name=='MouthLine' and depth*.44 or depth*.16
+				local piece=Instance.new('Part'); piece.Name=strip.name..i
+				piece.Size=Vector3.new(axis.Magnitude*1.07,math.max(.002,seg.h*size.Y),depth)
+				configureFacePart(piece,head,folder,CFrame.fromMatrix(m-back*offset,right,up,back))
+				piece.Color=colors[strip.name]
+			end
+		end
+	end
+end
+local function installFaceMesh(container,head,template)
+	if not container.Parent or not head.Parent or container.Parent.Parent~=head.Parent then return end
+	local part=template.part:Clone(); part.Name='SculptedFaceShell'
+	part.Size=scaleFace(template.size,head.Size)
+	configureFacePart(part,head,container,CFrame.new(scaleFace(template.center,head.Size)))
+	container:SetAttribute('FaceMode','Mesh')
+	for _,child in ipairs(container:GetChildren()) do if child~=part then child:Destroy() end end
+	installShellMouth(container,head,template)
+end
+local function pruneFaceCache()
+	local count=0; local oldestKey,oldestTime
+	for key,entry in pairs(faceMeshCache) do
+		if entry.template then
+			count=count+1
+			if not oldestTime or entry.used<oldestTime then oldestKey,oldestTime=key,entry.used end
+		end
+	end
+	if count>16 and oldestKey then
+		faceMeshCache[oldestKey].template.part:Destroy(); faceMeshCache[oldestKey]=nil
+	end
+end
+local function showFaceMesh(model,head,jaw,cheek)
+	if jaw<=1 and cheek<=1 then return end
+	local container=instance('Folder','FaceSculpt',model)
+	container:SetAttribute('FaceMode','Fallback')
+	if jaw>1 then faceFallback(container,head,'Jaw',jaw) end
+	if cheek>1 then faceFallback(container,head,'Cheeks',cheek) end
+	if faceMeshUnavailable then return end
+	local key=jaw..':'..cheek; local entry=faceMeshCache[key]
+	local function apply(template)
+		if not template then return end
+		local ok,err=pcall(installFaceMesh,container,head,template)
+		if not ok then warn('[Mogg Faces] Shell attach failed: '..tostring(err)) end
+	end
+	if entry then
+		entry.used=clock()
+		if entry.template then apply(entry.template)
+		elseif entry.waiters then entry.waiters[#entry.waiters+1]=apply end
+		return
+	end
+	entry={waiters={apply},used=clock()}; faceMeshCache[key]=entry
+	task.spawn(function()
+		local ok,template=pcall(bakeFace,jaw,cheek)
+		if ok then entry.template=template; entry.used=clock()
+		elseif not faceMeshWarned then
+			faceMeshWarned=true
+			warn('[Mogg Faces] Using rounded fallback. Enable Allow Mesh / Image APIs in Experience Settings > Security. '..tostring(template))
+		end
+		local waiters=entry.waiters; entry.waiters=nil
+		if ok then
+			for _,callback in ipairs(waiters) do callback(template) end
+			pruneFaceCache()
+		else
+			faceMeshCache[key]=nil -- allow retry on transient baking failures
+		end
+	end)
+end
+
+local function appearance(p,s)
+	if Jobs.clearPose then Jobs.clearPose(p,s) end
+	applyPerks(p,s)
+	local char,h,r=rig(p); if not char then return end
+	local old=char:FindFirstChild('MoggCosmetics'); if old then old:Destroy() end
+	local model=instance('Folder','MoggCosmetics',char)
+	local height,frame,muscle=tier(s,'Height'),tier(s,'Frame'),tier(s,'Muscle')
+	if s.scaleHum~=h then s.scaleHum=h; s.baseScales={} end
+	for name,factor in pairs({BodyHeightScale=1+(height-1)*.075,BodyWidthScale=1+(frame-1)*.045,BodyDepthScale=1+(muscle-1)*.025}) do
+		local scale=h:FindFirstChild(name)
+		if scale and scale:IsA('NumberValue') then
+			if not s.baseScales[name] then s.baseScales[name]=scale.Value end
+			scale.Value=s.baseScales[name]*factor
+		end
+	end
+	local head=char:FindFirstChild('Head'); local torso=char:FindFirstChild('UpperTorso') or char:FindFirstChild('Torso')
+	local metal=Enum.Material.Metal; local neon=Enum.Material.Neon; local ball=Enum.PartType.Ball
+	local dark=Color3.fromRGB(28,30,35); local graphite=Color3.fromRGB(51,55,61); local hairColor=Color3.fromRGB(43,32,28); local bright=Color3.fromRGB(255,244,215)
+	local function attach(name,target,size,offset,col,mat,shape,wedge)
+		if not target or not target:IsA('BasePart') then return end
+		local piece=Instance.new(wedge and 'WedgePart' or 'Part'); piece.Name=name; piece.Size=size; piece.CFrame=target.CFrame*offset
+		piece.Color=col; piece.Material=mat or Enum.Material.SmoothPlastic; piece.Massless=true; piece.CanCollide=false; piece.CanTouch=false; piece.CanQuery=false; piece.CastShadow=false
+		if shape and not wedge then piece.Shape=shape end
+		piece.Parent=model
+		local weld=instance('WeldConstraint','Attachment',piece); weld.Part0=target; weld.Part1=piece
+	end
+	if head then
+		local x,y,z=head.Size.X,head.Size.Y,head.Size.Z; local face=-z/2; local skin=head.Color
+		local eye,jaw,cheek,brow,hair=tier(s,'Eyes'),tier(s,'Jaw'),tier(s,'Cheeks'),tier(s,'Brows'),tier(s,'Hair')
+		for _,side in ipairs({-1,1}) do
+			if eye>1 then
+				-- The dark, flattened oval covers the original eye printed on a classic
+				-- head. It is wider and taller than the glowing slit, without covering the mouth.
+				-- Keep both eye centres consistent with the named laser emitter parts.
+				local n=(eye-1)/6
+				local xx=side*x*.205; local yy=y*.155; local angle=side*.10
+				local suffix=side<0 and 'Left' or 'Right'
+				local socketW=x*(.355+.025*n); local socketH=y*(.30+.015*n)
+				local socketDepth=z*.15; local socketZ=face-z*.045
+				local coreDepth=z*.046; local coreZ=socketZ-socketDepth*.5-coreDepth*.34
+				attach('HunterSocket'..suffix,head,Vector3.new(socketW,socketH,socketDepth),CFrame.new(xx,yy,socketZ)*CFrame.Angles(0,0,angle),dark,nil,ball)
+				attach('HunterEyeCore'..suffix,head,Vector3.new(socketW*.82,y*(.105+.022*n),coreDepth),CFrame.new(xx,yy,coreZ)*CFrame.Angles(0,0,angle),color(C.Colors[eye]),neon,ball)
+				if eye>=5 then attach('HunterEyeSpark'..suffix,head,Vector3.new(socketW*.16,y*.048,z*.025),CFrame.new(xx,yy,coreZ-coreDepth*.48),bright,neon,ball) end
+			end
+			if brow>1 then
+				attach('AngledBrow',head,Vector3.new(x*(.24+brow*.022),y*(.065+brow*.013),.13),CFrame.new(side*x*.23,y*.29,face-.075)*CFrame.Angles(0,0,side*.25),hairColor,nil,nil,true)
+				if brow>=5 then attach('BrowAccent',head,Vector3.new(x*.25,.037,.06),CFrame.new(side*x*.23,y*.33,face-.14)*CFrame.Angles(0,0,side*.25),color(C.Colors[brow]),metal) end
+			end
+		end
+		showFaceMesh(model,head,jaw,cheek)
+		if hair>1 then
+			attach('SculptedHairBase',head,Vector3.new(x*(1+hair*.035),y*(.36+hair*.09),z*1.02),CFrame.new(0,y*(.43+hair*.045),z*.035),hairColor,nil,ball)
+			for k=-1,1 do
+				attach('SweptHairLock',head,Vector3.new(x*(.33+hair*.025),y*(.28+hair*.12),z*.65),CFrame.new(k*x*.26,y*(.66+hair*.055),-z*.14)*CFrame.Angles(-.30,0,-.24+k*.10),hairColor,nil,nil,true)
+				if hair>=5 then attach('HairStreak',head,Vector3.new(.06,y*(.19+hair*.05),z*.32),CFrame.new(k*x*.26,y*(.69+hair*.07),-z*.42)*CFrame.Angles(-.30,0,-.24+k*.10),color(C.Colors[hair]),hair>=7 and neon or metal,nil,true) end
+			end
+		end
+	end
+	if torso then
+		local tx,ty,tz=torso.Size.X,torso.Size.Y,torso.Size.Z; local style=tier(s,'Style')
+		for _,side in ipairs({-1,1}) do
+			if frame>1 then
+				local offset=side*(tx*.50+frame*.10); local width=.48+frame*.22
+				attach('ShoulderMantle',torso,Vector3.new(width,ty*(.35+frame*.025),tz*(1+frame*.035)),CFrame.new(offset,ty*.30,0)*CFrame.Angles(0,0,-side*.12),graphite,nil,ball)
+				attach('ShoulderPlate',torso,Vector3.new(width*.95,ty*.23,tz*.97),CFrame.new(offset,ty*.45,0)*CFrame.Angles(0,0,-side*.12),color(C.Colors[frame]),metal,nil,true)
+				if frame>=4 then attach('ShoulderTrim',torso,Vector3.new(width*.75,.065,tz*.15),CFrame.new(offset,ty*.39,-tz*.54),color(C.Colors[frame]),frame>=6 and neon or metal) end
+			end
+			if muscle>1 then
+				local arm=char:FindFirstChild(side<0 and 'LeftUpperArm' or 'RightUpperArm') or char:FindFirstChild(side<0 and 'Left Arm' or 'Right Arm')
+				if arm then
+					attach('Bicep',arm,Vector3.new(arm.Size.X*(1+muscle*.14),arm.Size.Y*.68,arm.Size.Z*(1+muscle*.13)),CFrame.new(0,arm.Size.Y*.12,-arm.Size.Z*.11),arm.Color,nil,ball)
+					attach('Tricep',arm,Vector3.new(arm.Size.X*(.72+muscle*.10),arm.Size.Y*.57,arm.Size.Z*.76),CFrame.new(0,arm.Size.Y*.08,arm.Size.Z*.25),arm.Color,nil,ball)
+					if muscle>=4 then attach('PowerCuff',arm,Vector3.new(arm.Size.X*1.19,.12,arm.Size.Z*1.18),CFrame.new(0,-arm.Size.Y*.25,0),color(C.Colors[muscle]),metal) end
+				end
+				attach('Pectoral',torso,Vector3.new(tx*(.44+muscle*.018),ty*(.29+muscle*.014),tz*(.35+muscle*.04)),CFrame.new(side*tx*.25,ty*.17,-tz*.48),torso.Color,nil,ball)
+			end
+			if style>1 then
+				attach('TailoredLapel',torso,Vector3.new(tx*.19,ty*.54,.075),CFrame.new(side*tx*.18,ty*.20,-tz*.55)*CFrame.Angles(0,0,side*.28),style>=4 and color(C.Colors[style]) or graphite,nil,nil,true)
+				if style>=4 then attach('GoldBraid',torso,Vector3.new(.06,ty*.38,.065),CFrame.new(side*tx*.30,ty*.16,-tz*.61)*CFrame.Angles(0,0,side*.28),color(C.Colors[style]),metal) end
+			end
+		end
+		if style>1 then
+			attach('AmbassadorMedallion',torso,Vector3.new(.22+style*.065,.23+style*.065,.12),CFrame.new(0,-ty*.06,-tz*.61)*CFrame.Angles(0,0,math.pi/4),color(C.Colors[style]),metal)
+			attach('MedallionInset',torso,Vector3.new(.14+style*.036,.14+style*.036,.055),CFrame.new(0,-ty*.06,-tz*.70)*CFrame.Angles(0,0,math.pi/4),dark)
+		end
+	end
+	if height>1 then for _,side in ipairs({'Left','Right'}) do
+			local foot=char:FindFirstChild(side..'Foot') or char:FindFirstChild(side..' Leg')
+			if foot then
+				local x,y,z=foot.Size.X,foot.Size.Y,foot.Size.Z; local sole=.12+height*.065
+				attach('PlatformBoot',foot,Vector3.new(x*1.14,sole,z*1.14),CFrame.new(0,-y*.5+sole*.15,-z*.05),dark)
+				attach('BootAccent',foot,Vector3.new(x*1.16,.06,z*1.16),CFrame.new(0,-y*.5-sole*.14,-z*.05),color(C.Colors[height]),metal)
+				if height>=4 then attach('BootHeel',foot,Vector3.new(x*.86,sole*.55,z*.4),CFrame.new(0,-y*.5-sole*.27,z*.31),graphite) end
+			end
+		end end
+end
+local function part(parent,name,size,cf,col,material)
+	local p=Instance.new('Part'); p.Name=name; p.Size=size; p.CFrame=cf; p.Color=col; p.Material=material or Enum.Material.SmoothPlastic
+	p.Anchored=true; p.CanCollide=false; p.CanTouch=false; p.CanQuery=false; p.CastShadow=false; p.Parent=parent; return p
+end
+local function billboard(parent,text,col)
+	local b=Instance.new('BillboardGui'); b.Name='MoggName'; b.Size=UDim2.fromOffset(150,45); b.StudsOffsetWorldSpace=Vector3.new(0,2.4,0); b.MaxDistance=65; b.AlwaysOnTop=false; b.Parent=parent
+	local t=Instance.new('TextLabel'); t.BackgroundTransparency=1; t.Size=UDim2.fromScale(1,1); t.Text=text; t.TextColor3=col; t.TextStrokeTransparency=.3; t.TextScaled=true; t.Font=Enum.Font.GothamBold; t.Parent=b; return t
+end
+local function prompt(parent,key,action,object,range,hold,fn)
+	local p=Instance.new('ProximityPrompt'); p.Name='MoggPrompt'; p.KeyboardKeyCode=key; p.ActionText=action; p.ObjectText=object; p.MaxActivationDistance=range; p.HoldDuration=hold or 0; p.RequiresLineOfSight=false; p.Parent=parent
+	p.Triggered:Connect(fn); return p
+end
+local function effect(kind,origin,endpoint,tierNumber,sourceId)
+	if not vector(origin) or not vector(endpoint) then return end
+	for p in pairs(states) do local pos=posOf(p); if pos and (pos-origin).Magnitude<190 then update:FireClient(p,'FX',kind,origin,endpoint,tierNumber,sourceId) end end
+end
+local function lineClear(a,b,exclude)
+	local delta=b-a; if delta.Magnitude<.1 then return true end
+	local params=RaycastParams.new(); params.FilterType=Enum.RaycastFilterType.Exclude; params.FilterDescendantsInstances=exclude or {}; params.RespectCanCollide=true; params.IgnoreWater=true
+	return W:Raycast(a,delta,params)==nil
+end
+-- A ranged attack is aimed during its windup, not homed onto the player at the last frame.
+local function inWarningLine(origin,locked,target,width)
+	local axis=flat(locked-origin); local off=flat(target-origin)
+	if axis.Magnitude<.1 then return off.Magnitude<=width end
+	local direction=axis.Unit; local projected=off:Dot(direction)
+	return projected>=0 and (off-direction*projected).Magnitude<=width and math.abs(target.Y-locked.Y)<=7
+end
+local function excludes(source,target)
+	local list={actors,lootRoot,stations}
+	for _,p in ipairs({source or false,target or false}) do if p then local char,h=rig(p); if char then list[#list+1]=char; local car=carFor(h); if car then list[#list+1]=car end end end end
+	return list
+end
+local spawnPart
+local function isSafe(pos)
+	if not pos then return true end
+	for _,shop in ipairs(shops) do if (pos-shop.position).Magnitude<=12 then return true end end
+	-- Actual original spawn location, not the whole central city.
+	if not spawnPart or not spawnPart.Parent then spawnPart=W:FindFirstChild('MoggCitySpawn',true) end
+	if spawnPart and spawnPart:IsA('BasePart') and (pos-spawnPart.Position).Magnitude<=16 then return true end
+	return false
+end
+-- A seated player can open a nearby terminal from the curb; physical shop
+-- transactions still use the original on-foot requirement.
+local function shopNear(p,kind)
+	local pos=posOf(p); if not pos then return false end
+	local _,h=rig(p); local range=carFor(h) and 18 or 12
+	for _,shop in ipairs(shops) do if shop.kind==kind and (pos-shop.position).Magnitude<=range then return true end end
+	return false
+end
+local function interact(p,s,kind,allowVehicle)
+	local _,h=rig(p); return h and (allowVehicle or not carFor(h)) and shopNear(p,kind) and not s.closing and (s.captureUntil or 0)<=clock()
+end
+local map,core,city
+local groundFilter=RaycastParams.new(); groundFilter.FilterType=Enum.RaycastFilterType.Include; groundFilter.RespectCanCollide=false; groundFilter.IgnoreWater=true
+local function groundRefresh()
+	local supports={}
+	if core then for _,p in ipairs(core:GetChildren()) do if p:IsA('BasePart') and (p.Name=='CityGround' or p.Name=='GrassArea' or p.Name=='Sidewalk' or p.Name=='BuildingWalkway' or p.Name=='MainRoad') then supports[#supports+1]=p end end end
+	if city then for _,name in ipairs({'Ground','Roads'}) do local f=city:FindFirstChild(name); if f then supports[#supports+1]=f end end; local d=city:FindFirstChild('StreetDetails'); if d then local sw=d:FindFirstChild('Sidewalks'); if sw then supports[#supports+1]=sw end end end
+	groundFilter.FilterDescendantsInstances=supports
+end
+local function floorAt(pos)
+	local hit=W:Raycast(Vector3.new(pos.X,math.max(8,pos.Y+6),pos.Z),Vector3.new(0,-math.max(26,pos.Y+20),0),groundFilter)
+	return hit and hit.Normal.Y>.7 and hit.Position.Y or nil
+end
+-- Stations are placed on existing building approaches. They are non-colliding and do not replace architecture.
+local function stationClear(pos)
+	local function test(folder,roadOnly)
+		if not folder then return true end
+		for _,p in ipairs(folder:GetDescendants()) do
+			if p:IsA('BasePart') then
+				local relevant=roadOnly and p.Material==Enum.Material.Asphalt and p.Name~='CityGround' or not roadOnly and p.Size.Y>.25 and p.Position.Y+p.Size.Y/2>pos.Y+.18 and p.Position.Y-p.Size.Y/2<pos.Y+2.6
+				if relevant then
+					local cf=p.CFrame; local h=p.Size/2; local rx=math.abs(cf.RightVector.X)*h.X+math.abs(cf.UpVector.X)*h.Y+math.abs(cf.LookVector.X)*h.Z
+					local rz=math.abs(cf.RightVector.Z)*h.X+math.abs(cf.UpVector.Z)*h.Y+math.abs(cf.LookVector.Z)*h.Z
+					if math.abs(pos.X-p.Position.X)<rx+1 and math.abs(pos.Z-p.Position.Z)<rz+1 then return false end
+				end
+			end
+		end
+		return true
+	end
+	if core then
+		local road=core:FindFirstChild('MainRoad'); if road then local v=road.CFrame:PointToObjectSpace(pos); if math.abs(v.X)<road.Size.X/2+1 and math.abs(v.Z)<road.Size.Z/2+1 then return false end end
+		for _,obj in ipairs(core:GetChildren()) do if obj:IsA('Folder') or obj:IsA('Model') then if not test(obj,false) then return false end end end
+	end
+	if city then
+		if not test(city:FindFirstChild('Roads'),true) then return false end
+		for _,name in ipairs({'GeneratedBuildings','StreetFurniture','CityLighting','TrafficSystem','LooksmaxSatireAds','Vegetation','CityLife','Districts'}) do if not test(city:FindFirstChild(name),false) then return false end end
+	end
+	return true
+end
+local function makeShop(kind,pos)
+	local at
+	-- Keep terminals close to their original business, not inside the roadway or a sign.
+	for _,offset in ipairs({Vector3.zero,Vector3.new(3,0,0),Vector3.new(-3,0,0),Vector3.new(0,0,3),Vector3.new(0,0,-3),Vector3.new(6,0,0),Vector3.new(-6,0,0),Vector3.new(0,0,6),Vector3.new(0,0,-6),Vector3.new(6,0,3),Vector3.new(-6,0,-3),Vector3.new(9,0,0),Vector3.new(-9,0,0),Vector3.new(0,0,9),Vector3.new(0,0,-9),Vector3.new(12,0,0),Vector3.new(-12,0,0),Vector3.new(0,0,12),Vector3.new(0,0,-12)}) do
+		local v=pos+offset; local floor=floorAt(v)
+		if floor then local a=Vector3.new(v.X,floor,v.Z); if stationClear(a) then at=a; break end end
+	end
+	if not at then warn('[Mogg] No clear terminal site:',kind,pos); return end
+	for _,s in ipairs(shops) do if (s.position-at).Magnitude<5 then return end end
+	local model=instance('Model',kind..'_Service',stations); model.ModelStreamingMode=Enum.ModelStreamingMode.Atomic
+	local base=part(model,'Terminal',Vector3.new(.8,2.2,.65),CFrame.new(at+Vector3.new(0,1.1,0)),Color3.fromRGB(50,58,63))
+	local screen=part(model,'Screen',Vector3.new(.85,.55,.72),CFrame.new(at+Vector3.new(0,2.0,0)),Color3.fromRGB(99,191,167),Enum.Material.Neon)
+	billboard(screen,C.ShopNames[kind],Color3.fromRGB(239,222,175))
+	local record={kind=kind,position=at,model=model}; shops[#shops+1]=record
+	prompt(base,Enum.KeyCode.G,'Open',C.ShopNames[kind],10,.12,function(p)
+		local s=states[p]; if not s or not interact(p,s,kind,true) then return end
+		send(p,s); update:FireClient(p,'Shop',(kind=='Tower' or kind=='Hotel' or kind=='Marina') and ('Jobs:'..kind) or kind)
+	end)
+	local available=false
+	for _,job in pairs(C.Jobs) do if job.site==kind then available=true; break end end
+	if available then
+		prompt(screen,Enum.KeyCode.J,'View jobs','CITY JOBS',10,.10,function(p)
+			local s=states[p]; if not s or not interact(p,s,kind,true) then return end
+			send(p,s); update:FireClient(p,'Shop','Jobs:'..kind)
+		end)
+	end
+end
+local function setupShops()
+	-- Core front walkways at z +/-43 (verified in CityBuilder).
+	local sites={{'Gym',-110,43},{'Barber',-66,43},{'Clinic',-22,43},{'Pawn',22,43},{'Fight',66,43},{'Insurance',110,43},{'Auto',66,-43},{'Mall',-22,-43},{'Bank',-110,-43}}
+	for _,v in ipairs(sites) do makeShop(v[1],Vector3.new(v[2],0,v[3])) end
+	-- Expanded sites are between actual plot fronts and adjacent road edges.
+	local more={{'Clinic',-145,173},{'Gym',27,173},{'Mall',-240,21},{'Auto',-240,-19},{'Fight',-319,-75},{'Bank',319,-176},{'Barber',-240,106},{'Insurance',218,-122},{'Tower',241,-122},{'Hotel',-334,-252},{'Marina',129,-252}}
+	for _,v in ipairs(more) do makeShop(v[1],Vector3.new(v[2],0,v[3])) end
+	for _,kind in ipairs({'Clinic','Barber','Gym','Mall','Auto','Pawn','Insurance','Bank','Fight'}) do
+		local found=false; for _,shop in ipairs(shops) do if shop.kind==kind then found=true; break end end
+		if not found then for x=-135,135,9 do local before=#shops; makeShop(kind,Vector3.new(x,0,37)); if #shops>before then found=true; break end end end
+		if not found then warn('[Mogg] Required shop unavailable:',kind) end
+	end
+	print('[Mogg] Shop terminals:',#shops)
+end
+-- Job service: immutable destination lists, one active contract per player,
+-- server-observed checkpoints, same-car enforcement and exactly-once payouts.
+do
+	local function nearestSite(kind,pos)
+		local best,dist
+		for _,site in ipairs(shops) do if site.kind==kind then
+				local d=(site.position-pos).Magnitude
+				if not dist or d<dist then best,dist=site,d end
+			end end
+		return best,dist
+	end
+	local function selectSite(from,kinds,used,minDistance)
+		local candidates={}
+		for _,site in ipairs(shops) do
+			local valid=not kinds or kinds[site.kind]
+			if valid and not used[site] and (site.position-from).Magnitude>=(minDistance or 48) then candidates[#candidates+1]=site end
+		end
+		if #candidates==0 then return nil end
+		return candidates[rng:NextInteger(1,#candidates)]
+	end
+	local function checkpoint(pos,name,mode,radius,hold)
+		return {position=pos,name=name,mode=mode or 'foot',radius=radius or 10,hold=hold or 0}
+	end
+	local function street(x,z)
+		local at=Vector3.new(x,0,z); local y=floorAt(at)
+		return y and Vector3.new(x,y,z) or nil
+	end
+	-- Real landmark approaches, not random downtown coordinates.
+	local landmarkSites={Tower={241,-122},Hotel={-334,-252},Marina={129,-252},Mall={-240,21},Clinic={-145,173},Gym={27,173},Bank={319,-176},Fight={-319,-75},Auto={-240,-19}}
+	local function landmark(kind)
+		local anchor=landmarkSites[kind]; if not anchor then return nil end
+		local p=Vector3.new(anchor[1],0,anchor[2]); local best,d=nearestSite(kind,p)
+		if best and d<24 then return best.position end
+		for _,o in ipairs({{0,0},{3,0},{-3,0},{0,3},{0,-3},{6,0},{-6,0},{0,6},{0,-6},{9,0},{-9,0},{0,9},{0,-9},{12,0},{-12,0},{0,12},{0,-12},{6,6},{-6,-6},{12,6},{-12,-6}}) do
+			local q=street(anchor[1]+o[1],anchor[2]+o[2]); if q and stationClear(q) then return q end
+		end
+	end
+	local function driverCar(p,h)
+		local car=carFor(h)
+		if car and car:GetAttribute('VehicleMode')=='Player' then
+			local seat=car:FindFirstChild('DriverSeat')
+			if seat and seat.Occupant==h then return car end
+		end
+	end
+	-- Mission poses use replicated C0 offsets, not just local Motor6D.Transform.
+	function Jobs.clearPose(p,s)
+		local cache=s.jobPoseCache
+		if cache then
+			for motor,base in pairs(cache.joints) do if motor.Parent then motor.C0=base end end
+			if cache.char and cache.char.Parent then
+				cache.char:SetAttribute('MoggJobPose',nil)
+				local props=cache.char:FindFirstChild('MoggMissionProps'); if props then props:Destroy() end
+			end
+		end
+		s.jobPoseCache=nil
+	end
+	local function posePart(folder,anchor,name,size,offset,col,shape)
+		if not anchor or not anchor:IsA('BasePart') then return end
+		local item=Instance.new('Part'); item.Name=name; item.Size=size; item.Color=col
+		item.Material=Enum.Material.SmoothPlastic; if shape then item.Shape=shape end
+		item.CanCollide=false; item.CanQuery=false; item.CanTouch=false; item.Massless=true; item.CastShadow=false
+		item.CFrame=anchor.CFrame*offset; item.Parent=folder
+		local weld=Instance.new('WeldConstraint'); weld.Part0=anchor; weld.Part1=item; weld.Parent=item
+	end
+	local function buildMissionProps(char,kind)
+		local folder=Instance.new('Folder'); folder.Name='MoggMissionProps'; folder.Parent=char
+		local right=char:FindFirstChild('RightHand') or char:FindFirstChild('Right Arm')
+		local left=char:FindFirstChild('LeftHand') or char:FindFirstChild('Left Arm')
+		local torso=char:FindFirstChild('UpperTorso') or char:FindFirstChild('Torso')
+		if kind=='liftL' or kind=='liftR' or kind=='workout' then
+			for _,hand in ipairs({right or false,left or false}) do if hand then
+				local off=CFrame.new(0,-hand.Size.Y*.35,-.10)
+				posePart(folder,hand,'WeightHandle',Vector3.new(.78,.15,.15),off,Color3.fromRGB(182,185,194))
+				for _,side in ipairs({-1,1}) do posePart(folder,hand,'WeightPlate',Vector3.new(.25,.55,.55),off*CFrame.new(side*.39,0,0),Color3.fromRGB(45,50,59),Enum.PartType.Cylinder) end
+			end end
+		elseif kind=='parcel' or kind=='cargo' or kind=='loot' then
+			if torso then
+				local off=CFrame.new(0,-.55,-torso.Size.Z*.5-.55)
+				posePart(folder,torso,'Parcel',Vector3.new(1.45,.85,.85),off,kind=='loot' and Color3.fromRGB(205,166,63) or Color3.fromRGB(164,112,68))
+				posePart(folder,torso,'Tape',Vector3.new(.18,.87,.87),off,Color3.fromRGB(224,207,147))
+			end
+		elseif kind=='photo' and right then
+			posePart(folder,right,'Camera',Vector3.new(.48,.35,.30),CFrame.new(0,-right.Size.Y*.35,-.14),Color3.fromRGB(35,42,49))
+		elseif kind=='wave' and right then
+			posePart(folder,right,'PromoMic',Vector3.new(.16,.42,.16),CFrame.new(0,-right.Size.Y*.35,-.1),Color3.fromRGB(50,56,66))
+		end
+	end
+	function Jobs.animate(p,s,now)
+		local char,h,r=rig(p); local j=s.job; local kind=nil
+		if char and h and not carFor(h) and (s.captureUntil or 0)<=now then
+			if (s.jobPoseUntil or 0)>now then kind=s.jobPoseKind
+			elseif j and j.poseActive then
+				local cp=j.points[j.index]
+				if cp then
+					if cp.mode=='challenge' then kind='model'
+					elseif cp.mode=='lock' then kind='lock'
+					elseif cp.mode=='loot' then kind='loot'
+					elseif cp.activity=='strength' then kind='workout'
+					elseif cp.activity=='pose' then kind='hero'
+					elseif cp.activity=='photo' then kind='photo'
+					elseif cp.activity=='parcel' then kind='parcel'
+					elseif cp.activity=='cargo' then kind='cargo'
+					elseif cp.activity=='pickup' then kind='loot'
+					elseif cp.activity=='handoff' then kind='parcel' end
+				end
+			end
+		end
+		local cache=s.jobPoseCache
+		if not kind then if cache then Jobs.clearPose(p,s) end; return end
+		if not cache or cache.char~=char or cache.kind~=kind then
+			Jobs.clearPose(p,s); cache={char=char,kind=kind,joints={}}
+			for _,m in ipairs(char:GetDescendants()) do
+				if m:IsA('Motor6D') and m.Part0 and m.Part1 then
+					local name=m.Name:lower():gsub('[ _]','')
+					if name:find('shoulder') or name:find('elbow') or name=='neck' or name=='waist' then cache.joints[m]=m.C0 end
+				end
+			end
+			s.jobPoseCache=cache; char:SetAttribute('MoggJobPose',kind); buildMissionProps(char,kind)
+		end
+		local sway=math.sin(now*3)*.07; local lift=(s.jobPoseUntil or 0)>now and math.sin(math.pi*math.clamp(1-((s.jobPoseUntil or now)-now)/.65,0,1)) or 0
+		for motor,base in pairs(cache.joints) do if motor.Parent then
+			local name=motor.Name:lower():gsub('[ _]',''); local side=name:find('left') and -1 or 1
+			local x,y,z=0,0,0
+			if name:find('shoulder') then
+				if kind=='workout' or kind=='liftL' or kind=='liftR' then
+					local active=(kind=='liftL' and side==-1) or (kind=='liftR' and side==1)
+					x=active and 25+lift*65 or 12; z=side*(active and 35 or 18)
+				elseif kind=='flex' then z=side*(87+sway*25); x=18
+				elseif kind=='model' then z=side*(side==1 and 58 or 17); x=side==1 and 16 or 24; y=side*12
+				elseif kind=='hero' then z=side*35; x=-12
+				elseif kind=='wave' then z=side*(side==1 and 125+sway*80 or 18); x=side==1 and 20 or 8
+				elseif kind=='photo' then x=side==1 and 105 or 75; z=side*14
+				else x=58+sway*15; z=side*12 end
+			elseif name:find('elbow') then
+				if kind=='flex' then x=105 elseif kind=='liftL' or kind=='liftR' then
+					x=((kind=='liftL' and side==-1) or (kind=='liftR' and side==1)) and 25+lift*95 or 18
+				elseif kind=='workout' then x=18
+				elseif kind=='hero' or kind=='model' then x=55
+				elseif kind=='wave' then x=side==1 and 65 or 15
+				else x=35 end
+			elseif name=='neck' then x=kind=='lock' and 18 or -5; y=kind=='model' and 13+sway*30 or 0
+			elseif name=='waist' then x=kind=='lock' and 9 or -5; y=kind=='model' and 10 or 0 end
+			motor.C0=CFrame.new(base.Position)*CFrame.Angles(math.rad(x),math.rad(y),math.rad(z))*base.Rotation
+		end end
+	end
+	local function posePulse(s,kind,now)
+		s.jobPoseKind=kind; s.jobPoseUntil=now+.65
+	end
+	-- Each activity is server-generated, with revision tokens and a deadline.
+	local activityNames={parcel='PARCEL SORT',cargo='CARGO LOAD',strength='WEIGHT SET',pose='LIVE DIRECTOR',photo='PHOTO FRAME',inspect='VALET DIAGNOSTIC',taxi='PASSENGER SERVICE',pickup='COLLECT LOOT',handoff='HANDOFF'}
+	local function activityRound(a,now)
+		a.rev+=1; a.readyAt=now+.40; a.phase=rng:NextNumber(0,math.pi*2); a.target=rng:NextNumber(.23,.77)
+		a.speed=rng:NextNumber(1.7,2.7); a.options={}
+		a.correct=rng:NextInteger(1,3)
+		if a.kind=='strength' then
+			a.correct=a.progress%2+1; a.options={'LEFT LIFT','RIGHT LIFT',''}; a.prompt=a.correct==1 and 'LEFT ARM - lift in green!' or 'RIGHT ARM - lift in green!'
+			a.speed=rng:NextNumber(2.0,2.6); a.target=.62
+		elseif a.kind=='photo' then
+			a.correct=1; a.options={'TAKE PHOTO','',''}; a.prompt='Frame the landmark: capture in green'
+		elseif a.kind=='pose' then
+			a.options={'FLEX','HERO','WAVE'}; a.prompt='DIRECTOR: '..a.options[a.correct]
+		elseif a.kind=='parcel' then
+			local codes={}; while #codes<3 do local code=tostring(rng:NextInteger(100,999)); if not table.find(codes,code) then codes[#codes+1]=code end end
+			a.options=codes; a.prompt='MATCH DELIVERY LABEL: '..codes[a.correct]
+		elseif a.kind=='cargo' then
+			local weight=rng:NextInteger(3,8)
+			local capacity={weight-1,weight,weight+rng:NextInteger(1,3)}
+			for i=3,2,-1 do local k=rng:NextInteger(1,i); capacity[i],capacity[k]=capacity[k],capacity[i] end
+			for i,v in ipairs(capacity) do a.options[i]=v..' KG FREE'; if v==weight then a.correct=i end end
+			a.prompt='Load '..weight..' kg: choose tightest fit'
+		elseif a.kind=='inspect' then
+			a.options={'BRAKES','ENGINE','TIRES'}
+			a.prompt=({'PARK TEST: stopping power LOW','MOTOR TEST: torque LOW','GRIP TEST: tread LOW'})[a.correct]
+		elseif a.kind=='taxi' then a.correct=1; a.options={a.pickup and 'BOARD' or 'DROP OFF','',''}; a.prompt=a.pickup and 'Passenger ready - confirm boarding' or 'Passenger arrived - confirm drop-off'
+		elseif a.kind=='pickup' then a.correct=1; a.options={'TAKE LOOT','',''}; a.prompt='Collect the unlocked aura artifact'
+		else a.correct=1; a.options={'HAND OVER','',''}; a.prompt='Confirm the handoff' end
+	end
+	local function makeActivity(j,cp)
+		local kind=cp.activity
+		local goal=kind=='strength' and 5 or kind=='pose' and 3 or kind=='cargo' and 3 or kind=='parcel' and 2 or kind=='photo' and 2 or kind=='inspect' and 2 or 1
+		local duration=kind=='strength' and 30 or kind=='photo' and 24 or kind=='pose' and 20 or kind=='cargo' and 24 or kind=='parcel' and 18 or kind=='inspect' and 18 or 16
+		local t=W:GetServerTimeNow()
+		local a={kind=kind,name=activityNames[kind],goal=goal,progress=0,misses=0,nonce=Http:GenerateGUID(false),rev=0,deadline=t+duration,pickup=j.index%2==1}
+		activityRound(a,t); return a
+	end
+	local function activitySnapshot(a)
+		if not a then return nil end
+		-- Do not send the answer index. The displayed prompt is enough to play.
+		return {kind=a.kind,name=a.name,goal=a.goal,progress=a.progress,misses=a.misses,nonce=a.nonce,rev=a.rev,deadline=a.deadline,
+			prompt=a.prompt,options=a.options,readyAt=a.readyAt,phase=a.phase,target=a.target,speed=a.speed}
+	end
+	function Jobs.activityInput(p,s,id,extra)
+		local j=s.job; local a=j and j.activity; local now=W:GetServerTimeNow()
+		if not a or j.id~=id or type(extra)~='table' or extra.nonce~=a.nonce or extra.rev~=a.rev or not finite(extra.choice) or extra.choice%1~=0 or extra.choice<1 or extra.choice>3 or now<a.readyAt or now>=a.deadline then return end
+		local cp=j.points[j.index]; local _,h,r=rig(p); if not r or not cp or not cp.activity or a.progress>=a.goal then return end
+		local car=driverCar(p,h); local pos=car and car.PrimaryPart.Position or r.Position
+		if flat(pos-cp.position).Magnitude>cp.radius or math.abs(pos.Y-cp.position.Y)>7 then return end
+		if cp.mode=='carStop' then
+			if not car or (j.car and j.car~=car) or math.abs(tonumber(car:GetAttribute('Speed')) or 999)>5 then return end
+		elseif carFor(h) or h.MoveDirection.Magnitude>.2 then return end
+		local choice=extra.choice; if a.options[choice]=='' or not a.options[choice] then return end
+		local hit=choice==a.correct
+		if a.kind=='strength' or a.kind=='photo' then
+			local cursor=.5+.46*math.sin((now-a.readyAt)*a.speed+a.phase)
+			hit=hit and math.abs(cursor-a.target)<=(a.kind=='strength' and .20 or .15)
+		end
+		if hit then
+			a.progress+=1; j.activityHits=(j.activityHits or 0)+1
+			local animation=a.kind=='strength' and (choice==1 and 'liftL' or 'liftR') or a.kind=='pose' and ({'flex','hero','wave'})[choice] or a.kind=='photo' and 'photo' or a.kind=='cargo' and 'cargo' or a.kind=='pickup' and 'loot' or 'parcel'
+			if cp.mode~='carStop' then posePulse(s,animation,clock()) end
+			effect(a.kind=='photo' and 'JobPhoto' or a.kind=='strength' and 'JobFitness' or a.kind=='pose' and 'JobPose' or 'JobCheckpoint',pos,pos,1,p.UserId)
+			if a.progress>=a.goal then a.done=true; a.rev+=1; a.readyAt=now+.8; message(p,a.name..' COMPLETE!'); send(p,s); return end
+			activityRound(a,now); a.readyAt=now+.75
+		else
+			a.misses+=1; j.activityMisses=(j.activityMisses or 0)+1; a.rev+=1; a.readyAt=now+.65
+			effect('JobMiss',pos,pos,1,p.UserId); message(p,'TRY AGAIN - watch the prompt!')
+			if a.misses>=5 then Jobs.cancel(p,s,'Job failed: too many mistakes.'); return end
+		end
+		send(p,s)
+	end
+	local function finish(p,s,j,now)
+		if s.job~=j then return end
+		-- Claim the contract before crediting; no client-supplied amounts or finish events.
+		s.job=nil; s.jobPoseUntil=0; Jobs.clearPose(p,s); s.jobCooldown=s.jobCooldown or {}; s.jobCooldown[j.id]=now+(C.Jobs[j.id].crime and 180 or j.id=='Race' and 45 or 40)
+		local status,psl,appeal=C.Stats(s.d)
+		local elapsed=now-j.started; local def=C.Jobs[j.id]; local reward=def.base; local extra=''
+		if j.id=='Delivery' then reward=300+math.floor(j.distance*.28)+math.floor(math.max(0,200-elapsed)*.6)
+		elseif j.id=='Taxi' then reward=400+math.floor(j.distance*.35)+math.floor(math.max(0,210-elapsed)*.8)
+		elseif j.id=='Model' then
+			local score=math.min(100,math.floor((j.hits or 0)*6+math.min(j.stat,psl)*.35)); local place=1
+			for _,rival in ipairs(j.modelRivals or {}) do if rival>score then place=place+1 end end
+			if (j.hits or 0)<7 or place==3 then message(p,'MODEL SHOOT FAILED: improve your timing and PSL.'); changed(p,s); return end
+			reward=500+math.floor(15*score)+(place==1 and 500 or 0)
+			extra=' / AUDITION RANK '..place..'/3'
+		elseif j.id=='Fitness' then reward=350+math.floor(5*math.min(j.stat,appeal))
+		elseif j.id=='Sponsor' then reward=700+23*math.min(j.stat,status)
+		elseif j.id=='Race' then
+			local time=math.max(1,now-(j.raceStarted or now)); local record=math.floor(time*100+.5)
+			if not j.rivalTime or time>j.rivalTime then message(p,'RACE LOST: the rival finished first.'); changed(p,s); return end
+			reward=850+math.floor(math.max(0,j.rivalTime-time)*36)
+			if (s.d.raceBest or 0)==0 or record<s.d.raceBest then
+				s.d.raceBest=record; reward=reward+200; extra=string.format(' / NEW RECORD %.2fs',record/100)
+			else extra=string.format(' / %.2fs',record/100) end
+			if j.rivalTime and time<j.rivalTime then reward=reward+200; extra=extra..' / RIVAL BEATEN'
+			else extra=extra..' / RIVAL FINISHED FIRST' end
+		elseif j.id=='Tour' or j.id=='Cargo' or j.id=='Courier' or j.id=='Promo' or j.id=='Strength' or j.id=='Patrol' or j.id=='Campaign' then reward=def.base+math.floor(j.distance*.45)+math.floor(math.max(0,160-elapsed)*.7)
+		elseif def.crime then
+			if not j.escaped then return end
+			reward=def.base+math.floor((j.hits or 0)*150)+math.floor(math.min(1200,j.distance*.5))
+			if j.id~='BankHeist' then
+				local pool=j.id=='BreakIn' and {'Jaw_2','Cheeks_2','Eyes_2','Jaw_3','Cheeks_3'} or {'Eyes_4','Jaw_4','Cheeks_4','Frame_4','Style_4'}
+				local missing={}; for _,itemId in ipairs(pool) do if not s.d.owned[itemId] then missing[#missing+1]=itemId end end
+				if #missing>0 then local itemId=missing[rng:NextInteger(1,#missing)]; s.d.owned[itemId]=true; extra=' / LOOT: '..C.Items[itemId].name end
+			end
+		end
+		if def.crime then s.bounty=nil
+		elseif j.id=='Taxi' then reward+=math.floor((j.comfort or 100)*2); extra=' / COMFORT '..math.floor(j.comfort or 100)..'%'
+		elseif (j.activityHits or 0)>0 then reward+=math.max(0,math.min(250,(j.activityHits or 0)*16-(j.activityMisses or 0)*22)); extra=' / SKILL BONUS' end
+		reward=math.clamp(math.floor(reward),def.base,def.max); addCash(s,reward)
+		message(p,def.name..' COMPLETE! +$'..reward..extra); changed(p,s)
+	end
+	function Jobs.cancel(p,s,reason)
+		if not s.job then return end
+		local id=s.job.id; s.job=nil; s.jobPoseUntil=0; Jobs.clearPose(p,s); s.jobCooldown=s.jobCooldown or {}; s.jobCooldown[id]=clock()+(C.Jobs[id].crime and 90 or 15)
+		message(p,reason or 'JOB CANCELLED'); send(p,s)
+	end
+	function Jobs.snapshot(s,now)
+		local j=s.job; if not j then return nil end
+		local cp=j.points[j.index]; if not cp then return nil end
+		return {id=j.id,name=C.Jobs[j.id].name,objective=cp.name,position=cp.position,mode=cp.mode,
+			index=j.index,total=#j.points,remaining=math.max(0,math.ceil(j.deadline-now)),
+			hold=cp.hold,holdProgress=math.min(cp.hold,j.holdProgress or 0),raceTime=j.raceStarted and now-j.raceStarted or nil,
+			rivalTime=j.rivalTime,course=j.id=='Race' and j.course or nil,
+			timing=j.timingAt and math.max(0,j.timingAt-now) or nil,window=cp.mode=='challenge' and (j.timingWindow or .48) or nil,
+			circuit=j.lock,pose=j.poseActive==true,activity=activitySnapshot(j.activity),activityKind=cp.activity,comfort=j.id=='Taxi' and math.floor(j.comfort or 100) or nil,
+			round=j.round or 0,rounds=cp.rounds,hits=j.hits or 0,escaped=j.escaped==true,alarmed=j.alarmed==true,
+			timingServer=j.timingAt and W:GetServerTimeNow()+j.timingAt-now or nil}
+	end
+	function Jobs.start(p,s,id)
+		local def=C.Jobs[id]; if not def then return end
+		if s.job then message(p,'Finish or cancel your active job first.'); return end
+		if def.crime and (Bounty.active(s,clock()) or s.wanted>0 or wantedFromAura(s.aura)>0) then message(p,'Lose the police before starting this contract.'); return end
+		local _,h,r=rig(p); if not r or (s.captureUntil or 0)>clock() then return end
+		local vehicle=carFor(h)
+		if vehicle and (id=='Fitness' or id=='Strength') then message(p,'Exit your car before starting the fitness circuit.'); return end
+		local driver=driverCar(p,h); local startPosition=driver and driver.PrimaryPart.Position or r.Position
+		local origin,near=nearestSite(def.site,vehicle and vehicle.PrimaryPart.Position or r.Position)
+		if not origin or near>(vehicle and 18 or 12) then message(p,'Start at '..C.ShopNames[def.site]..' [J].'); return end
+		local now=clock(); local ready=s.jobCooldown and s.jobCooldown[id] or 0
+		if now<ready then message(p,'Next job available in '..math.ceil(ready-now)..'s.'); return end
+		local status,psl,appeal=C.Stats(s.d)
+		if id=='Sponsor' and status<25 then message(p,'Sponsor contracts require 25 Status.'); return end
+		local points={}; local used={[origin]=true}; local distance=0; local last=origin.position
+		local function addSite(kinds,name,mode,hold,minDistance)
+			local site=selectSite(last,kinds,used,minDistance); if not site then return false end
+			used[site]=true; distance=distance+(site.position-last).Magnitude; last=site.position
+			points[#points+1]=checkpoint(site.position,name..' - '..C.ShopNames[site.kind],mode,10,hold); return true
+		end
+		local function addLandmark(kind,name,mode,hold,rounds)
+			local at=landmark(kind); if not at then return false end
+			distance=distance+(at-last).Magnitude; last=at
+			local cp=checkpoint(at,name..' - '..C.ShopNames[kind],mode,9,hold); cp.rounds=rounds; points[#points+1]=cp; return true
+		end
+		local function returnOrigin(name,mode,hold)
+			distance=distance+(last-origin.position).Magnitude; last=origin.position; points[#points+1]=checkpoint(last,name,mode,10,hold)
+		end
+		local function shuffled(list)
+			for i=#list,2,-1 do local k=rng:NextInteger(1,i); list[i],list[k]=list[k],list[i] end
+			return list
+		end
+		local limit=300; local stat=0; local modelRivals; local coursePositions
+		if id=='Delivery' then
+			for i=1,rng:NextInteger(2,4) do if not addSite(nil,'Deliver package '..i,'foot',2,75) then return message(p,'No delivery route available yet.') end end; returnOrigin('Return to dispatch','foot',1); limit=360
+		elseif id=='Taxi' then
+			local road={}; for _,xy in ipairs({{-122,-10},{-42,10},{42,-10},{125,10},{-190,-70},{190,-70},{-190,110},{190,110}}) do
+				if math.abs(xy[1])<150 or city then local q=street(xy[1],xy[2]); if q then road[#road+1]=q end end
+			end
+			local picks={}; for _,q in ipairs(road) do if (q-origin.position).Magnitude>35 then picks[#picks+1]=q end end
+			if #picks==0 then return message(p,'No taxi pickup available yet.') end
+			local pickup=picks[rng:NextInteger(1,#picks)]; local destinations={}
+			for _,q in ipairs(road) do if (q-pickup).Magnitude>=120 then destinations[#destinations+1]=q end end
+			if #destinations==0 then return message(p,'No taxi destination available yet.') end
+			local destination=destinations[rng:NextInteger(1,#destinations)]
+			local pickup2,drop2
+			for _,q in ipairs(road) do if q~=pickup and q~=destination and (q-destination).Magnitude>=85 then pickup2=q; break end end
+			if pickup2 then for _,q in ipairs(road) do if q~=pickup and q~=destination and q~=pickup2 and (q-pickup2).Magnitude>=120 then drop2=q; break end end end
+			if not drop2 then return message(p,'Taxi route unavailable.') end
+			distance=(destination-pickup).Magnitude+(pickup2-destination).Magnitude+(drop2-pickup2).Magnitude
+			points={checkpoint(pickup,'Pick up passenger 1','carStop',10,3),checkpoint(destination,'Drop off passenger 1','carStop',10,3),checkpoint(pickup2,'Pick up passenger 2','carStop',10,3),checkpoint(drop2,'Drop off passenger 2','carStop',10,3)}; limit=360
+		elseif id=='Model' then
+			stat=psl; modelRivals={rng:NextInteger(52,66),rng:NextInteger(70,84)}; limit=600
+			for _,kind in ipairs(shuffled({'Tower','Hotel','Mall','Marina'})) do if not addLandmark(kind,'Photo shoot','challenge',1,3) then return message(p,'Photo shoot location not ready.') end end
+			returnOrigin('Return to the agency','foot',1)
+		elseif id=='Fitness' then
+			stat=appeal; limit=420
+			for i=1,rng:NextInteger(3,5) do if not addSite(nil,'Run checkpoint '..i,'run',0,85) then return message(p,'No fitness route available yet.') end end; returnOrigin('Return to gym','run',0)
+		elseif id=='Sponsor' then
+			stat=status; limit=540
+			for _,kind in ipairs(shuffled({'Tower','Gym','Hotel'})) do if not addLandmark(kind,'Film campaign','pose',9) then return message(p,'Campaign location not ready.') end end; returnOrigin('Return to sponsor','foot',1)
+		elseif id=='Race' then
+			if not city then return message(p,'The city race route is still loading.') end
+			-- Fixed route on existing roads: start at MainRoad, use the two avenues and coastal boulevard.
+			-- Two full laps via the coastal boulevard and southern city loop.
+			local lap={{-300,100},{-300,185},{-300,258},{-280,278},{-190,278},{0,278},{190,278},{280,278},{300,258},{300,185},{300,100},{300,0},{300,-110},{300,-225},{190,-225},{0,-225},{-190,-225},{-300,-225},{-300,-110},{-300,0}}
+			local course={{-300,0}}
+			if rng:NextInteger(1,2)==1 then
+				for _=1,2 do for _,xy in ipairs(lap) do course[#course+1]=xy end end
+			else
+				for _=1,2 do for i=#lap-1,1,-1 do course[#course+1]=lap[i] end; course[#course+1]=lap[#lap] end
+			end
+			for i,xy in ipairs(course) do
+				local at=street(xy[1],xy[2]); if not at then return message(p,'Race route is not ready.') end
+				if i>1 then distance=distance+(at-points[i-1].position).Magnitude end
+				points[i]=checkpoint(at,i==1 and 'Drive to start line' or i==#course and 'Finish line' or 'Race checkpoint '..(i-1),'race',11,0)
+			end
+			coursePositions={}; for _,cp in ipairs(points) do coursePositions[#coursePositions+1]=cp.position end
+			limit=180
+		elseif id=='Tour' then
+			limit=540; for _,kind in ipairs(shuffled({'Tower','Mall','Gym','Marina'})) do if not addLandmark(kind,'Check in','foot',3) then return message(p,'Landmark not ready.') end end; returnOrigin('Return to hotel','foot',2)
+		elseif id=='Cargo' then
+			limit=480; for _,kind in ipairs(shuffled({'Hotel','Mall','Auto'})) do if not addLandmark(kind,'Deliver cargo','foot',4) then return message(p,'Cargo route unavailable.') end end; returnOrigin('Return to marina','foot',2)
+		elseif id=='Courier' or id=='Promo' or id=='Strength' or id=='Campaign' then
+			limit=id=='Courier' and 300 or 440
+			for i=1,3 do
+				if not addSite(nil,id=='Courier' and 'Deliver VIP gift' or id=='Strength' and 'Strength demo' or 'Promotional pose',id=='Courier' and 'foot' or 'pose',id=='Courier' and 2 or rng:NextInteger(3,6),70) then return message(p,'Contract route unavailable.') end
+			end
+			returnOrigin('Return to dispatch','foot',1)
+		elseif id=='Patrol' then
+			limit=300
+			local candidates=shuffled({{-122,-10},{-42,10},{42,-10},{125,10},{-190,-70},{190,-70},{-190,110},{190,110}})
+			for _,xy in ipairs(candidates) do
+				local q=street(xy[1],xy[2])
+				if q and (q-last).Magnitude>55 then distance=distance+(q-last).Magnitude; last=q; points[#points+1]=checkpoint(q,'Stop for valet inspection','carStop',12,3) end
+				if #points==3 then break end
+			end
+			if #points<3 then return message(p,'Inspection route unavailable.') end
+		elseif def.crime then
+			limit=540
+			local kind=id=='BreakIn' and 'Clinic' or id=='BankHeist' and 'Bank' or id=='AuraRush' and 'Gym' or 'Tower'
+			local rounds=id=='BreakIn' and 2 or id=='BankHeist' and 3 or id=='AuraRush' and 3 or 4
+			if not addLandmark(kind,'Connect the aura energy circuit','lock',1,rounds) then return message(p,'Raid location unavailable.') end
+			local at=last; local lootAt
+			for _,o in ipairs(shuffled({{14,0},{-14,0},{0,14},{0,-14},{10,10},{-10,-10},{10,-10},{-10,10},{18,0},{-18,0}})) do
+				local q=street(at.X+o[1],at.Z+o[2]); if q and stationClear(q) then lootAt=q; break end
+			end
+			-- If the approach is tight, the separate collection stage is at the access panel.
+			lootAt=lootAt or at; distance=distance+(lootAt-last).Magnitude; last=lootAt
+			local cp=checkpoint(lootAt,'Collect unsecured loot','loot',7,5); cp.loot=true; points[#points+1]=cp
+			-- This is a timed exterior game encounter; loot is escrowed until an escape and handoff.
+			returnOrigin('Escape police, then deliver loot','escape',3)
+		end
+		if #points==0 then return end
+		-- Replace passive waits with active destination tasks. Race and circuit rules stay intact.
+		for index,cp in ipairs(points) do
+			local final=index==#points
+			if cp.mode=='loot' then cp.activity='pickup'; cp.hold=0
+			elseif id=='Taxi' then cp.activity='taxi'; cp.hold=0
+			elseif id=='Patrol' then cp.activity='inspect'; cp.hold=0
+			elseif id=='Fitness' and final then cp.activity='strength'; cp.mode='foot'; cp.hold=0; cp.name='Final gym weight set'
+			elseif not def.crime and id~='Race' and cp.mode~='challenge' and cp.mode~='run' then
+				if final then cp.activity='handoff'
+				elseif id=='Delivery' or id=='Courier' then cp.activity='parcel'
+				elseif id=='Cargo' then cp.activity='cargo'
+				elseif id=='Strength' then cp.activity='strength'
+				elseif id=='Sponsor' or id=='Promo' or id=='Campaign' then cp.activity='pose'
+				elseif id=='Tour' then cp.activity='photo' end
+				if cp.activity then cp.hold=0; cp.mode='foot' end
+			end
+		end
+		if id=='Fitness' then limit=limit+45 elseif id~='Race' and not def.crime then limit=limit+math.min(120,#points*18) end
+		s.job={id=id,points=points,index=1,started=now,deadline=now+limit,stat=stat,distance=distance,
+			lastPos=startPosition,lastSample=now,stageAt=now,holdProgress=0,modelRivals=modelRivals,course=coursePositions,hits=0,round=0,comfort=100}
+		message(p,def.name..' STARTED - follow the gold marker.'); send(p,s)
+	end
+	function Jobs.timing(p,s,id)
+		local j=s.job; if not j or id~=j.id or not j.timingAt then return end
+		local cp=j.points[j.index]; local _,h,r=rig(p); local now=clock()
+		if not cp or cp.mode~='challenge' or not r or carFor(h) or flat(r.Position-cp.position).Magnitude>cp.radius or math.abs(r.Position.Y-cp.position.Y)>7 or h.MoveDirection.Magnitude>.15 then return end
+		-- A round is consumed by the first attempt, even if early. No repeated key spam.
+		local window=j.timingWindow or .48
+		local hit=now>=j.timingAt and now<=j.timingAt+window
+		j.round=(j.round or 0)+1; j.timingAt=nil; j.nextTiming=now+1.5; if hit then posePulse(s,'model',now) end
+		if hit then j.hits=(j.hits or 0)+1; j.stageHits=(j.stageHits or 0)+1; effect('JobPhoto',r.Position,r.Position,1,p.UserId) else effect('JobMiss',r.Position,r.Position,1,p.UserId) end
+		message(p,hit and 'PERFECT TIMING!' or 'MISSED TIMING'); send(p,s)
+	end
+	-- Construct a guaranteed route, fill empty cells with decoys, then scramble.
+	local function makeCircuit(j)
+		local round=j.round or 0
+		local size=j.id=='BreakIn' and 4 or j.id=='TowerHeist' and (round==0 and 5 or 6) or j.id=='BankHeist' and (round<2 and 5 or 6) or (round==0 and 4 or 5)
+		local masks=table.create(size*size,0)
+		local function add(row,col,direction)
+			local i=(row-1)*size+col; masks[i]=bit32.bor(masks[i],direction)
+		end
+		local startRow=rng:NextInteger(1,size)
+		local row=startRow; local turned=false
+		add(row,1,8)
+		for col=1,size do
+			local goal=rng:NextInteger(1,size)
+			if col==size and not turned then goal=row%size+1 end
+			if goal~=row then turned=true end
+			while row~=goal do
+				if goal<row then add(row,col,1); row-=1; add(row,col,4)
+				else add(row,col,4); row+=1; add(row,col,1) end
+			end
+			add(row,col,2)
+			if col<size then add(row,col+1,8) end
+		end
+		local decoys={3,5,6,9,10,12}
+		for i=1,#masks do
+			if masks[i]==0 then masks[i]=decoys[rng:NextInteger(1,#decoys)] end
+			for _=1,rng:NextInteger(0,3) do masks[i]=C.Circuit.rotate(masks[i]) end
+		end
+		local now=W:GetServerTimeNow()
+		local board={size=size,masks=masks,startRow=startRow,exitRow=row,epoch=now+1.5,
+			period=math.max(.65,1.35-round*.12-(j.id=='TowerHeist' and .24 or 0)),
+			phase=rng:NextInteger(0,size-1),direction=rng:NextInteger(0,1)==0 and -1 or 1,
+			deadline=now+(size==4 and 43 or size==5 and 55 or 68),nonce=Http:GenerateGUID(false),rev=0}
+		local _,solved=C.Circuit.trace(board)
+		if solved then
+			local i=(startRow-1)*size+1
+			repeat masks[i]=C.Circuit.rotate(masks[i]) until bit32.band(masks[i],8)==0
+		end
+		-- Every real route tile retains its original shape, so the scrambled
+		-- board can always be solved using rotations alone.
+		return board
+	end
+	function Jobs.lockInput(p,s,id,extra)
+		local j=s.job; local lock=j and j.lock; local now=W:GetServerTimeNow()
+		if not lock or j.id~=id or type(extra)~='table' or extra.nonce~=lock.nonce or extra.rev~=lock.rev or not finite(extra.tile) or extra.tile%1~=0 or extra.tile<1 or extra.tile>lock.size*lock.size then return end
+		local cp=j.points[j.index]; local _,h,r=rig(p)
+		if not cp or cp.mode~='lock' or not r or carFor(h) or flat(r.Position-cp.position).Magnitude>cp.radius or math.abs(r.Position.Y-cp.position.Y)>7 or now>=lock.deadline then return end
+		local column=(extra.tile-1)%lock.size+1
+		if C.Circuit.scanner(lock,now)==column then send(p,s); return end
+		lock.masks[extra.tile]=C.Circuit.rotate(lock.masks[extra.tile]); lock.rev+=1
+		local _,solved=C.Circuit.trace(lock)
+		if solved then
+			j.lock=nil; j.round+=1; j.hits+=1; j.stageHits=(j.stageHits or 0)+1; j.nextLock=clock()+1.25
+			effect('JobLock',r.Position,r.Position,1,p.UserId); message(p,'ENERGY CIRCUIT CONNECTED!')
+		end
+		send(p,s)
+	end
+	function Jobs.step(p,s,now)
+		local j=s.job; if not j then return end
+		local _,h,r=rig(p); if not r or (s.captureUntil or 0)>now then Jobs.cancel(p,s,'Job failed: character unavailable.'); return end
+		if now>j.deadline then Jobs.cancel(p,s,'Job failed: time expired.'); return end
+		local car=driverCar(p,h); local pos=car and car.PrimaryPart.Position or r.Position
+		local dt=math.max(.01,now-j.lastSample); local moved=(pos-j.lastPos).Magnitude
+		-- Large discontinuities invalidate jobs rather than letting teleporting finish a route.
+		-- Entering/leaving a normal car shifts the observed position a few studs.
+		if moved>30+dt*110 then Jobs.cancel(p,s,'Job failed: invalid movement.'); return end
+		j.lastPos=pos; j.lastSample=now
+		if j.id=='Taxi' and car and j.index%2==0 then
+			local speed=math.abs(tonumber(car:GetAttribute('Speed')) or 0)
+			if j.comfortSpeed then local acceleration=math.abs(speed-j.comfortSpeed)/dt; if acceleration>30 then j.comfort=math.max(0,(j.comfort or 100)-math.min(dt,.25)*7) end end
+			if speed>57 then j.comfort=math.max(0,(j.comfort or 100)-math.min(dt,.25)*3) end
+			j.comfortSpeed=speed
+		else j.comfortSpeed=nil end
+		if (j.id=='Fitness' or j.id=='Strength') and carFor(h) then Jobs.cancel(p,s,'Fitness circuit must be completed on foot.'); return end
+		if j.car and (not j.car.Parent or (tonumber(j.car:GetAttribute('MoggVehicleHealth')) or 1)<=0) then Jobs.cancel(p,s,'Job failed: vehicle destroyed.'); return end
+		if j.car and car~=j.car then
+			j.leftAt=j.leftAt or now; j.holdProgress=0
+			if now-j.leftAt>3 then Jobs.cancel(p,s,'Job failed: stay in the same car.'); end
+			return
+		end
+		j.leftAt=nil
+		local cp=j.points[j.index]; if not cp then return end
+		local near=flat(pos-cp.position).Magnitude<=cp.radius and math.abs(pos.Y-cp.position.Y)<=7
+		local allowed=near and now-j.stageAt>=.65
+		if cp.mode=='carStop' or cp.mode=='race' then
+			allowed=allowed and car~=nil
+			if allowed and cp.mode=='carStop' then allowed=math.abs(tonumber(car:GetAttribute('Speed')) or 999)<=5 end
+		else
+			allowed=allowed and not carFor(h)
+			if allowed and (cp.mode=='pose' or cp.mode=='loot') then allowed=h.MoveDirection.Magnitude<.1 and moved/dt<4 end
+		end
+		if cp.mode=='escape' then allowed=allowed and j.escaped==true and s.wanted==0 end
+		if cp.mode=='challenge' or (cp.activity and cp.mode~='carStop') then allowed=allowed and h.MoveDirection.Magnitude<.15 and moved/dt<4 end
+		if cp.mode=='run' then allowed=allowed and h.MoveDirection.Magnitude>.2 and flat(r.AssemblyLinearVelocity).Magnitude>=7 end
+		j.poseActive=allowed and (cp.mode=='challenge' or cp.mode=='pose' or cp.mode=='lock' or cp.mode=='loot' or cp.activity~=nil)
+		if j.activity and not j.activity.done and W:GetServerTimeNow()>=j.activity.deadline then Jobs.cancel(p,s,'Job failed: activity time expired.'); return end
+		-- The timer continues even when a player walks away. No free rerolls.
+		if cp.mode=='lock' and j.lock and W:GetServerTimeNow()>=j.lock.deadline then
+			effect('JobMiss',pos,pos,1,p.UserId); Jobs.alarm(p,s,math.min(30,C.Jobs[j.id].heat)); Jobs.cancel(p,s,'CIRCUIT OVERLOADED - police alerted!'); return
+		end
+		if not allowed then
+			j.holdProgress=0
+			if cp.mode=='challenge' and j.timingAt then j.timingAt=nil; j.nextTiming=now+2; send(p,s) end
+			return
+		end
+		if cp.activity then
+			if not j.activity then j.activity=makeActivity(j,cp); send(p,s); return end
+			if not j.activity.done or W:GetServerTimeNow()<j.activity.readyAt then return end
+		elseif cp.mode=='challenge' then
+			if j.timingAt and now>j.timingAt+(j.timingWindow or .48) then
+				j.round=j.round+1; j.timingAt=nil; j.nextTiming=now+1.5; message(p,'MISSED TIMING'); send(p,s)
+			end
+			if j.round<(cp.rounds or 3) then
+				if not j.timingAt and now>=(j.nextTiming or 0) then j.timingWindow=rng:NextNumber(.34,.52); j.timingAt=now+rng:NextNumber(1.2,3.8); send(p,s) end
+				return
+			end
+		elseif cp.mode=='lock' then
+			if j.round<(cp.rounds or 3) then
+				if not j.lock and now>=(j.nextLock or 0) then j.lock=makeCircuit(j); send(p,s) end
+				return
+			end
+		end
+		j.holdProgress=j.holdProgress+math.min(dt,.25)
+		if j.holdProgress<cp.hold then return end
+		if j.id=='Race' and j.index==1 then
+			j.car=car; j.raceStarted=now
+			local speed=({SportsCar=42,Sedan=33,SUV=30,Van=26})[car.Name] or 30
+			j.rivalTime=math.ceil(j.distance/speed)+12; j.deadline=now+j.rivalTime
+			message(p,'Race started! Beat the '..j.rivalTime..' second ghost rival.')
+		elseif (j.id=='Taxi' or j.id=='Patrol') and j.index==1 then j.car=car end
+		-- The ordered route cannot finish on the same tick as a start/previous checkpoint.
+		-- Minimum elapsed time is proportional to planned travel (very generous speed cap).
+		if j.index==#j.points then
+			local travelTime=now-(j.raceStarted or j.started)
+			if travelTime<math.max(2,j.distance/85) then return end
+			effect('JobComplete',pos,pos,1,p.UserId); finish(p,s,j,now); return
+		end
+		effect(cp.mode=='pose' and (j.id=='Strength' and 'JobFitness' or 'JobPose') or cp.mode=='carStop' and 'JobCar' or cp.mode=='run' and 'JobFitness' or cp.mode=='loot' and 'JobLoot' or (j.id=='Delivery' or j.id=='Courier' or j.id=='Cargo') and 'JobDelivery' or 'JobCheckpoint',pos,pos,1,p.UserId)
+		if cp.loot then
+			j.alarmed=true; j.escaped=false; j.deadline=now+300
+			Jobs.alarm(p,s,C.Jobs[j.id].heat)
+			Bounty.begin(p,s,j,now)
+			message(p,'LOOT UNSECURED! Police AND bounty hunters are after you. Survive and deliver the loot.')
+		end
+		j.index=j.index+1; j.stageAt=now; j.holdProgress=0; j.round=0; j.stageHits=0; j.timingAt=nil; j.nextTiming=nil; j.lock=nil; j.nextLock=nil; j.poseActive=false; j.activity=nil
+		if j.id=='Taxi' then message(p,j.index%2==0 and 'Passenger aboard. Drive to the drop-off.' or 'Passenger delivered. Pick up the next fare.') end
+		send(p,s)
+	end
+end
+
+-- Shared pedestrian routes: real sidewalk top surfaces, split at solid obstacles.
+local routeKeys={}
+local function rebuildRoutes()
+	local surfaces={}
+	local function collect(f) if not f then return end; for _,p in ipairs(f:GetDescendants()) do if p:IsA('BasePart') and p.Name=='Sidewalk' then surfaces[#surfaces+1]=p end end end
+	collect(core); local detail=city and city:FindFirstChild('StreetDetails'); collect(detail and detail:FindFirstChild('Sidewalks'))
+	if #surfaces==0 then return false end
+	local nextRoutes={}; local keys={}
+	local obstacleGrid={}
+	local cell=12
+	-- Non-queryable street furniture/signs need explicit footprint tests too.
+	local function collectObstacles(f)
+		if not f then return end
+		for _,p in ipairs(f:GetDescendants()) do
+			if p:IsA('BasePart') and p.Size.Y>.25 and p.Position.Y-p.Size.Y/2<4.2 and p.Position.Y+p.Size.Y/2>.35 then
+				local cf=p.CFrame; local h=p.Size/2
+				local rx=math.abs(cf.RightVector.X)*h.X+math.abs(cf.UpVector.X)*h.Y+math.abs(cf.LookVector.X)*h.Z
+				local rz=math.abs(cf.RightVector.Z)*h.X+math.abs(cf.UpVector.Z)*h.Y+math.abs(cf.LookVector.Z)*h.Z
+				local o={x=p.Position.X,z=p.Position.Z,rx=rx+.65,rz=rz+.65}
+				for gx=math.floor((o.x-o.rx)/cell),math.floor((o.x+o.rx)/cell) do for gz=math.floor((o.z-o.rz)/cell),math.floor((o.z+o.rz)/cell) do
+						local key=gx..':'..gz; local bucket=obstacleGrid[key]; if not bucket then bucket={}; obstacleGrid[key]=bucket end; bucket[#bucket+1]=o
+					end end
+			end
+		end
+	end
+	if city then for _,name in ipairs({'StreetFurniture','TrafficSystem','CityLighting','LooksmaxSatireAds','Vegetation','CityLife','GeneratedBuildings'}) do collectObstacles(city:FindFirstChild(name)) end end
+	collectObstacles(stations)
+	local function clear(v)
+		local bucket=obstacleGrid[math.floor(v.X/cell)..':'..math.floor(v.Z/cell)] or {}
+		for _,o in ipairs(bucket) do if math.abs(v.X-o.x)<o.rx and math.abs(v.Z-o.z)<o.rz then return false end end
+		return true
+	end
+	for _,p in ipairs(surfaces) do
+		local alongX=p.Size.X>=p.Size.Z; local len=alongX and p.Size.X or p.Size.Z; local width=alongX and p.Size.Z or p.Size.X
+		if len>=7 and width>=1.6 then
+			local offsets=width>=5 and {-width*.23,width*.23} or {0}
+			for _,off in ipairs(offsets) do
+				local function point(d) return p.CFrame:PointToWorldSpace(alongX and Vector3.new(d,p.Size.Y/2,off) or Vector3.new(off,p.Size.Y/2,d)) end
+				local n=math.max(1,math.ceil((len-2)/2)); local start=nil
+				local function add(a,b)
+					if (b-a).Magnitude<6 then return end
+					local seg=math.max(1,math.ceil((b-a).Magnitude/28))
+					for i=1,seg do
+						local x,y=a:Lerp(b,(i-1)/seg),a:Lerp(b,i/seg)
+						local key=string.format('%.1f:%.1f:%.1f:%.1f',x.X,x.Z,y.X,y.Z)
+						if not keys[key] then keys[key]=true; nextRoutes[#nextRoutes+1]={a=x,b=y,mid=(x+y)/2,length=(y-x).Magnitude,key=key} end
+					end
+				end
+				local last
+				for i=0,n do
+					local v=point(-len/2+1+(len-2)*i/n)
+					if clear(v) then if not start then start=v end; last=v else if start and last then add(start,last) end; start=nil; last=nil end
+				end
+				if start and last then add(start,last) end
+			end
+		end
+	end
+	-- If every narrow sidewalk is occupied, the wider core walkways remain usable.
+	if #nextRoutes==0 then
+		for _,p in ipairs(surfaces) do if p.Size.X>=15 and p.Size.Z>=5 then
+				local a=p.CFrame:PointToWorldSpace(Vector3.new(-p.Size.X/2+2,p.Size.Y/2,0)); local b=p.CFrame:PointToWorldSpace(Vector3.new(p.Size.X/2-2,p.Size.Y/2,0))
+				local key='core'..tostring(p.Position.Z); keys[key]=true; nextRoutes[#nextRoutes+1]={a=a,b=b,mid=(a+b)/2,length=(b-a).Magnitude,key=key}
+			end end
+	end
+	if #nextRoutes==0 then return false end
+	routes=nextRoutes; routeKeys=keys
+	remotes:SetAttribute('RouteCount',#routes)
+	print('[Mogg 1.8] Sidewalk parts:',#surfaces,'Shared routes:',#routes)
+	return true
+end
+local skins={Color3.fromRGB(227,184,145),Color3.fromRGB(181,132,88),Color3.fromRGB(112,77,54),Color3.fromRGB(240,205,172)}
+local shirts={Color3.fromRGB(104,77,59),Color3.fromRGB(67,94,100),Color3.fromRGB(169,152,112),Color3.fromRGB(82,88,69),Color3.fromRGB(60,64,76),Color3.fromRGB(197,193,179)}
+-- Roles have fixed archetype stats, not equipment-based scaling.
+local PoliceRoles={
+	Recruiter={name='RECRUITER',hp=70,speed=20,range=10,stand=4.5,damage=11,windup=.65,interval=1.65,kind='melee',radius=6,scale=1,color=Color3.fromRGB(39,70,111)},
+	Hunter={name='HUNTER',hp=88,speed=19,range=48,stand=23,damage=15,windup=.8,interval=2.2,kind='laser',radius=4.8,scale=1,color=Color3.fromRGB(40,102,151)},
+	Sprinter={name='SPRINTER',hp=72,speed=28,range=14,stand=4.5,damage=17,windup=.62,interval=1.75,kind='rush',radius=6.5,scale=.96,color=Color3.fromRGB(36,133,126)},
+	Juggernaut={name='JUGGERNAUT',hp=190,speed=14,range=17,stand=8,damage=27,windup=.95,interval=2.7,kind='area',radius=10,scale=1.28,color=Color3.fromRGB(91,70,57)},
+	Disruptor={name='DISRUPTOR',hp=95,speed=20,range=31,stand=14,damage=8,windup=.9,interval=3.6,kind='disrupt',radius=8.5,scale=1.03,color=Color3.fromRGB(112,65,161)},
+	Commander={name='GIGACHAD COMMANDER',hp=280,speed=21,range=49,stand=15,damage=24,windup=.95,interval=2.6,kind='commander',radius=11,scale=1.36,color=Color3.fromRGB(121,49,65)}
+}
+local mogCivilian -- forward declaration for prompt callback
+local function createNPC(at,route,owner,level,roleId)
+	local police=owner~=nil; local role=police and (PoliceRoles[roleId] or PoliceRoles.Recruiter) or nil
+	local m=Instance.new('Model'); m.Name=role and role.name or 'Civilian'; m.ModelStreamingMode=Enum.ModelStreamingMode.Atomic
+	local scale=role and role.scale or rng:NextNumber(.87,1.06)
+	local skin=skins[rng:NextInteger(1,#skins)]; local shirt=role and role.color or shirts[rng:NextInteger(1,#shirts)]
+	local pants=Color3.fromRGB(42,46,52); local pieces={}
+	local function limb(name,size,offset,col,shape,mat)
+		local p=part(m,name,size*scale,CFrame.new(offset*scale),col,mat); if shape then p.Shape=shape end; pieces[name]={p=p,offset=offset*scale}; return p
+	end
+	local base=limb('Root',Vector3.new(.2,.2,.2),Vector3.zero,shirt); base.Transparency=1; m.PrimaryPart=base
+	local torso=limb('Torso',Vector3.new(1.38,1.5,.75),Vector3.new(0,2.48,0),shirt)
+	local head=limb('Head',Vector3.new(.91,.94,.88),Vector3.new(0,3.75,0),skin,Enum.PartType.Ball)
+	limb('Hair',Vector3.new(.93,.40,.89),Vector3.new(0,4.03,.02),police and shirt or Color3.fromRGB(53,40,30),Enum.PartType.Ball)
+	for _,side in ipairs({-1,1}) do
+		local k=side<0 and 'L' or 'R'; limb('Arm'..k,Vector3.new(.39,1.35,.42),Vector3.new(side*.86,2.53,0),shirt)
+		limb('Leg'..k,Vector3.new(.55,1.56,.57),Vector3.new(side*.31,.91,0),pants)
+		limb('Shoe'..k,Vector3.new(.58,.27,.85),Vector3.new(side*.31,.15,-.13),Color3.fromRGB(32,34,37))
+	end
+	if police then
+		limb('Badge',Vector3.new(.25,.25,.07),Vector3.new(-.38,2.75,-.4),Color3.fromRGB(230,189,78),nil,Enum.Material.Metal)
+		if roleId=='Hunter' or roleId=='Commander' or roleId=='Disruptor' then
+			for _,side in ipairs({-1,1}) do limb('Eye'..side,Vector3.new(.22,.12,.08),Vector3.new(side*.22,3.82,-.45),roleId=='Disruptor' and Color3.fromRGB(196,120,255) or Color3.fromRGB(255,87,68),nil,Enum.Material.Neon) end
+		end
+		if roleId=='Juggernaut' or roleId=='Commander' then
+			limb('JawArmor',Vector3.new(1.02,.37,.76),Vector3.new(0,3.42,-.19),skin)
+			for _,side in ipairs({-1,1}) do limb('ShoulderArmor'..side,Vector3.new(.58,.42,.71),Vector3.new(side*.91,3.04,0),shirt:Lerp(Color3.new(1,1,1),.3),nil,Enum.Material.Metal) end
+		elseif roleId=='Disruptor' then
+			limb('AuraCore',Vector3.new(.55,.55,.13),Vector3.new(0,2.50,-.43),Color3.fromRGB(200,111,255),nil,Enum.Material.Neon)
+		elseif roleId=='Sprinter' then
+			for _,side in ipairs({-1,1}) do limb('BoostStrip'..side,Vector3.new(.12,.7,.12),Vector3.new(side*.51,.75,-.24),Color3.fromRGB(94,255,221),nil,Enum.Material.Neon) end
+		end
+	end
+	local score=police and level*19 or rng:NextInteger(10,32)
+	if not police then local roll=rng:NextNumber(); if roll<.40 then score=rng:NextInteger(4,9) elseif roll>.85 then score=rng:NextInteger(33,70) end end
+	local hp=role and (role.hp+math.max(0,level-1)*7) or 100
+	local n={model=m,base=base,head=head,pieces=pieces,pos=at,scale=scale,dir=Vector3.new(0,0,-1),route=route,routeT=0,routeSign=1,speed=rng:NextNumber(2.4,3.5),police=police,owner=owner,level=level,role=role,roleId=roleId,score=score,hp=hp,maxHp=hp,attackAt=clock()+1,created=clock()}
+	m:SetAttribute('MoggNPC',true); m:SetAttribute('Police',police); if owner then m:SetAttribute('MoggPoliceTarget',owner.UserId); m:SetAttribute('PoliceRole',roleId or 'Recruiter') end; m:SetAttribute('MoggLevel',score); m:SetAttribute('Health',hp)
+	m:PivotTo(CFrame.new(at)); m.Parent=actors; npcs[m]=n
+	n.label=billboard(head,role and (role.name..'  '..hp) or ('MOGG '..score),role and role.color:Lerp(Color3.new(1,1,1),.55) or Color3.fromRGB(229,219,192))
+	local tag=n.label.Parent; tag.Size=UDim2.fromOffset(police and 180 or 48,police and 22 or 17); tag.StudsOffsetWorldSpace=Vector3.new(0,1.05,0); tag.MaxDistance=police and 38 or 19
+	n.label.TextScaled=false; n.label.TextSize=police and 12 or 11; n.label.Text=role and (role.name..' '..hp) or tostring(score)
+	if not police then n.prompt=prompt(torso,Enum.KeyCode.Q,'Mog', 'Mogg Level '..score,9,.12,function(p) if mogCivilian then mogCivilian(p,n) end end); n.prompt.Exclusivity=Enum.ProximityPromptExclusivity.OnePerButton end
+	return n
+end
+local function destroyNPC(n)
+	if n and npcs[n.model] then npcs[n.model]=nil; n.model:Destroy() end
+end
+local function pose(n,phase,fall,roll)
+	local cf=CFrame.lookAt(n.pos,n.pos+unit(flat(n.dir)))
+	if fall then cf=cf*CFrame.new(0,2*n.scale,0)*CFrame.Angles(fall,0,roll or 0)*CFrame.new(0,-2*n.scale,0) end
+	n.model:PivotTo(cf)
+
+	if n.model:GetAttribute('Walking')~=(not fall and phase~=0) then n.model:SetAttribute('Walking',not fall and phase~=0) end
+end
+local function knockNPC(n,dir,power,respawn)
+	if n.flight then return end
+	n.dir=unit(flat(dir)); n.flight={v=n.dir*math.clamp(power,12,43),vy=math.clamp(8+power*.33,12,24),age=0,ground=n.pos.Y,respawn=respawn,spin=rng:NextNumber(5,9),roll=rng:NextNumber(-2,2)}
+	n.model:SetAttribute('Airborne',true)
+	if n.prompt then n.prompt.Enabled=false end
+end
+local function flightStep(n,dt)
+	local f=n.flight; f.age=f.age+dt
+	if f.age>=3.3 then destroyNPC(n); return end
+	if not f.landed then
+		local move=f.v*dt+Vector3.new(0,f.vy*dt-24*dt*dt,0); f.vy=f.vy-48*dt
+		local params=RaycastParams.new(); params.FilterType=Enum.RaycastFilterType.Exclude; params.FilterDescendantsInstances={actors,lootRoot,stations}; params.RespectCanCollide=true
+		local hit=W:Raycast(n.pos+Vector3.new(0,2*n.scale,0),move,params)
+		if hit and math.abs(hit.Normal.Y)<.65 then
+			move=unit(move)*math.max(0,hit.Distance-.7); local normal=unit(flat(hit.Normal)); f.v=(f.v-2*f.v:Dot(normal)*normal)*.3
+		end
+		n.pos=n.pos+move; local ground=floorAt(n.pos) or f.ground
+		if f.vy<0 and n.pos.Y<=ground-1.45*n.scale then n.pos=Vector3.new(n.pos.X,ground-1.45*n.scale,n.pos.Z); f.landed=true; f.v=f.v*.24 end
+	else
+		local step=f.v*dt; if lineClear(n.pos+Vector3.new(0,2*n.scale,0),n.pos+Vector3.new(0,2*n.scale,0)+step,{actors,lootRoot,stations}) then n.pos=n.pos+step end; f.v=f.v*math.exp(-5*dt)
+		n.pos=Vector3.new(n.pos.X,(floorAt(n.pos) or f.ground)-1.45*n.scale,n.pos.Z)
+	end
+	pose(n,0,f.landed and math.pi/2 or f.age*f.spin,f.landed and 0 or f.age*f.roll)
+end
+local function addDrop(id,at,sourceId,priorityId)
+	local item=C.Items[id]; if not item or item.tier==1 then return false end
+	if count(drops)>=MAX_DROPS then return false end
+	local m=instance('Model','Loot_'..id,lootRoot); m.ModelStreamingMode=Enum.ModelStreamingMode.Atomic
+	local y=floorAt(at) or at.Y; local p=part(m,'CosmeticCrate',Vector3.new(1.7,1.1,1.7),CFrame.new(at.X,y+.55,at.Z),color(C.Colors[item.tier]),Enum.Material.Metal)
+	billboard(p,item.name,color(C.Colors[item.tier]))
+	local d={model=m,id=id,source=sourceId,priority=priorityId,created=clock(),position=p.Position,claimed=false}; drops[m]=d
+	prompt(p,Enum.KeyCode.T,'Collect',item.name,9,.25,function(player)
+		local s=states[player]; local pos=posOf(player); local _,h=rig(player)
+		if not s or s.closing or (s.captureUntil or 0)>clock() or not pos or not h or carFor(h) or d.claimed or not drops[m] or (pos-d.position).Magnitude>10 then return end
+		if player.UserId==d.source and clock()-d.created<8 then return end
+		if d.priority and player.UserId~=d.priority and clock()-d.created<2.5 then return end
+		if own(s,id) then message(player,'You already own this cosmetic.'); return end
+		d.claimed=true; drops[m]=nil; s.d.owned[id]=true; m:Destroy(); message(player,'Collected '..item.name); changed(player,s)
+	end)
+	return true
+end
+mogCivilian=function(p,n)
+	local s=states[p]; local pos=posOf(p); local char,h=rig(p)
+	if not s or s.closing or (s.captureUntil or 0)>clock() or not pos or not h or carFor(h) or not npcs[n.model] or n.police or n.flight or n.mogged or (pos-n.pos).Magnitude>11 then return end
+	if clock()-(s.lastMog or 0)<2.5 then return end; s.lastMog=clock()
+	if not lineClear(pos,n.pos+Vector3.new(0,2,0),excludes(p,nil)) then message(p,'Move closer to the NPC.'); return end
+	local level=C.Level(s.d,s.aura)
+	if level<n.score then message(p,'OUTMOGGED — improve your stats ('..level..' vs '..n.score..')'); aura(s,1); changed(p,s); return end
+	n.mogged=true; n.moggedAt=clock(); n.prompt.Enabled=false
+	local reward=mogCash(s,math.clamp(2+math.floor(n.score/25),2,5)); aura(s,5+math.min(4,math.floor(n.score/15))); s.d.wins=s.d.wins+1
+	n.label.Text='MOGGED!'; n.label.TextColor3=Color3.fromRGB(236,186,87)
+	effect('Mog',pos,n.pos+Vector3.new(0,2,0),1); message(p,'MOGGED! +$'..reward..'  /  +Aura'); changed(p,s)
+end
+local function policeFor(p)
+	local n=0; for _,a in pairs(npcs) do if a.police and a.owner==p and not a.flight then n=n+1 end end; return n
+end
+local function clearPolice(p)
+	local bridge=SS:FindFirstChild('MoggPoliceTraffic'); if bridge then bridge:Fire('Clear',p) end
+	for _,n in pairs(npcs) do if n.police and n.owner==p then destroyNPC(n) end end
+end
+local function startPursuit(p,s,level)
+	s.wanted=math.max(1,level); s.pursuitEnd=clock()+C.PursuitSeconds; s.d.pendingPursuit=true
+	s.nextPoliceCar=0; s.pursuitDriving=false; s.nextPoliceStrike=0; s.nextPoliceWindup=0; s.footPressureUntil=0; s.disruptedUntil=0
+	message(p,'MOGG POLICE: recruitment attempt! Survive 120 seconds.'); changed(p,s)
+end
+function Jobs.alarm(p,s,heat)
+	aura(s,heat); if s.wanted==0 then startPursuit(p,s,wantedFromAura(s.aura)) else s.wanted=math.max(s.wanted,wantedFromAura(s.aura)) end
+end
+-- Confiscation is server-owned. Never remove starter or insured equipment.
+local function confiscate(d)
+	local fine=math.floor(d.cash*.25); d.cash=d.cash-fine
+	local candidates={}
+	for id,owned in pairs(d.owned) do local item=C.Items[id]; if owned and item and item.tier>1 and not d.insured[id] then candidates[#candidates+1]=id end end
+	table.sort(candidates)
+	local lost={}; local amount=math.min(2,#candidates)
+	for i=1,amount do
+		local index=rng:NextInteger(1,#candidates); local id=table.remove(candidates,index); local item=C.Items[id]
+		d.owned[id]=nil; d.insured[id]=nil; lost[#lost+1]=item.name
+		if d.equipped[item.slot]==id then fallbackEquip({d=d},item.slot) end
+	end
+	d.mission=false; d.pendingPursuit=false
+	return fine,lost
+end
+local function endPursuit(p,s,survived)
+	s.wanted=0; s.pursuitEnd=0; s.contractEnd=nil; s.aura=0; s.lastAuraGain=nil; s.lastAuraPeak=nil; s.d.protectionExpires=0; s.d.pendingPursuit=false; clearPolice(p)
+	s.mission=false; s.d.mission=false; s.disruptedUntil=0; s.footPressureUntil=0
+	if survived then
+		if s.job and s.job.alarmed then s.job.escaped=true end
+		message(p,'ESCAPED! Aura reset. You can trigger a new pursuit immediately.')
+	else
+		local fine,lost=confiscate(s.d)
+		s.capture={cash=fine,items=lost,id=tostring(clock())}; s.captureUntil=clock()+math.max(6,(tonumber(Players.RespawnTime) or 5)+1)
+		if p.Parent==Players then update:FireClient(p,'Captured',{cash=fine,items=lost,id=s.capture.id,remaining=s.captureUntil-clock()}) end
+	end
+	changed(p,s)
+end
+local function playerDamage(attacker,victim,damage,knockDir,knock,slow)
+	local vs=states[victim]; local char,h,r=rig(victim); if not vs or not h or vs.closing then return false end
+	local now=clock(); if (vs.spawnProtect or 0)>now or char:FindFirstChildOfClass('ForceField') then return false end
+	if attacker then
+		local as=states[attacker]; if not as or as.closing or attacker==victim or (as.spawnProtect or 0)>now or isSafe(posOf(attacker)) or isSafe(posOf(victim)) or not Bounty.canFight(attacker,as,victim,vs,now) then return false end
+	end
+	local car=carFor(h)
+	if car then
+		local maxHP=tonumber(car:GetAttribute('MoggVehicleMaxHealth')) or 160
+		local hp=math.clamp(tonumber(car:GetAttribute('MoggVehicleHealth')) or maxHP,0,maxHP)
+		if hp<=0 then return false end
+		local actual=math.min(hp,math.max(1,damage)); local remaining=hp-actual
+		vs.lastDamageAt=now
+		car:SetAttribute('MoggVehicleHealth',remaining)
+		if attacker and attacker.Parent==Players then update:FireClient(attacker,'Hit',car.PrimaryPart.Position+Vector3.new(0,2,0),actual,remaining<=0) end
+		if remaining<=0 then
+			vs.lastHit=nil; vs.vehicleExitGrace=now+2.2
+			if vs.wanted>=3 then vs.footPressureUntil=now+22; vs.nextPolice=0; message(victim,'VEHICLE LOST - elite foot squad incoming! Dodge, shield, and move.') else message(victim,'VEHICLE DESTROYED! Escape or fight on foot.') end
+		end
+		return true
+	end
+	if now<(vs.vehicleExitGrace or 0) then return false end
+	if (vs.dodgeUntil or 0)>now then
+		if vs.counterEarnedAt~=vs.dodgeUntil then
+			vs.counterEarnedAt=vs.dodgeUntil; vs.counterUntil=now+3; vs.energy=math.min(100,vs.energy+4)
+			message(victim,'PERFECT DODGE  /  NEXT HEAVY HIT +25%'); send(victim,vs)
+		end
+		return false
+	end
+	local perks=vs.perks or C.Perks(vs.d)
+	damage=damage*(1-perks.resist)
+	if (vs.shieldUntil or 0)>now then damage=damage*(1-(vs.shieldReduction or .55)) end
+	local actual=math.min(h.Health,math.max(1,damage)); vs.lastDamageAt=now
+	if attacker then
+		local previous=vs.lastHit; local total=previous and previous.player==attacker and now-previous.time<12 and (previous.damage or 0) or 0
+		vs.lastHit={player=attacker,time=now,damage=total+actual}
+		vs.retaliate=vs.retaliate or {}; vs.retaliate[attacker.UserId]=now+30
+	else
+		-- Preserve recent contribution during nonlethal police hits; police finishing blows never pay a bounty.
+		if actual>=h.Health then vs.lastHit=nil end
+	end
+	local before=h.Health; h:TakeDamage(actual)
+	if not attacker and h.Health<before and victim.Parent==Players then update:FireClient(victim,'PoliceDamage',before-h.Health) end
+	if attacker and attacker.Parent==Players then update:FireClient(attacker,'Hit',r.Position,actual,h.Health<=0) end
+	if not carFor(h) then
+		if knock and knock>0 and knockDir then r.AssemblyLinearVelocity=r.AssemblyLinearVelocity+unit(flat(knockDir))*math.min(knock,32)*perks.knockResist+Vector3.new(0,5,0) end
+		if slow then vs.slowUntil=math.max(vs.slowUntil or 0,now+slow); h.WalkSpeed=9 end
+	end
+	return true
+end
+local function hitPolice(p,s,n,damage,knockDir,knock,slow)
+	if not npcs[n.model] or not n.police or n.flight or n.owner~=p then return false end
+	local actual=math.min(n.hp,damage)
+	n.hp=math.max(0,n.hp-damage); n.model:SetAttribute('Health',math.ceil(n.hp)); n.label.Text=(n.role and n.role.name or 'RECRUITER')..' '..math.ceil(n.hp)
+	if p.Parent==Players then update:FireClient(p,'Hit',n.pos+Vector3.new(0,2.7*n.scale,0),actual,n.hp<=0) end
+	if slow then n.slowUntil=clock()+slow end
+	if n.hp<=0 then
+		aura(s,2); s.energy=math.min(100,s.energy+(n.roleId=='Commander' and 22 or 9))
+		local _,h=rig(p); if h then h.Health=math.min(h.MaxHealth,h.Health+h.MaxHealth*(n.roleId=='Commander' and .08 or .018)) end
+		message(p,(n.role and n.role.name or 'Recruiter')..' defeated! +ENERGY') -- ordinary police are not a cash or sellable loot farm
+		knockNPC(n,knockDir or n.dir,math.max(18,knock or 0),true); changed(p,s)
+	elseif knock and knock>0 then
+		-- Heavy hits interrupt the next swing, but a short immunity prevents permanent stun-lock.
+		local now=clock(); if now>=(n.staggerReady or 0) then n.staggerUntil=now+.65; n.staggerReady=now+2.1; n.windupAt=nil; n.windupTarget=nil; n.attackAt=math.max(n.attackAt,now+.75); n.model:SetAttribute('Windup',false) end
+		local step=unit(flat(knockDir or n.dir))*math.min(4,knock*.075)
+		if lineClear(n.pos+Vector3.new(0,2,0),n.pos+step+Vector3.new(0,2,0),{actors,lootRoot,stations}) then n.pos=n.pos+step end
+	end
+	return true
+end
+local function ability(p,s,id,aim)
+	local a=C.AbilityById[id]; local char,h,r=rig(p); if not a or not h or carFor(h) or (s.captureUntil or 0)>clock() or s.closing then return end
+	local stat=C.AbilityStats(s.d,id); local t=stat.tier; local now=clock()
+	if not stat.unlocked or s.energy<stat.energy or now<(s.cooldowns[id] or 0) or (a.kind~='dodge' and a.kind~='shield' and now<(s.actionUntil or 0)) then return end
+	if (s.spawnProtect or 0)>now and a.kind~='shield' and a.kind~='dodge' then return end
+	if now<(s.disruptedUntil or 0) and a.kind~='shield' and a.kind~='dodge' then return end
+	local origin=(char:FindFirstChild('Head') or r).Position; local dir=vector(aim) and unit(aim-origin) or r.CFrame.LookVector
+	local horizontal=unit(flat(dir)); local reach=stat.range
+	if flat(dir).Magnitude<.05 then horizontal=unit(flat(r.CFrame.LookVector)) end
+	s.energy=s.energy-stat.energy; s.cooldowns[id]=now+stat.cooldown
+	if a.kind~='laser' then s.actionUntil=now+.12 end
+	local function glow(name,colour,duration)
+		local old=char:FindFirstChild(name); if old then old:Destroy() end
+		local mark=Instance.new('Highlight'); mark.Name=name; mark.Adornee=char; mark.DepthMode=Enum.HighlightDepthMode.Occluded; mark.FillColor=colour; mark.OutlineColor=colour; mark.FillTransparency=.82; mark.OutlineTransparency=.25; mark.Parent=char
+		task.delay(duration,function() if mark.Parent then mark:Destroy() end end)
+	end
+	local function dash(direction,distance,velocity)
+		local params=RaycastParams.new(); params.FilterType=Enum.RaycastFilterType.Exclude; params.FilterDescendantsInstances=excludes(p,nil); params.RespectCanCollide=true; params.IgnoreWater=true
+		local hit=W:Raycast(r.Position,direction*distance,params)
+		if hit then distance=math.max(0,hit.Distance-3) end
+		if distance>0 then r.AssemblyLinearVelocity=direction*math.min(velocity,distance*6)+Vector3.new(0,2,0) end
+	end
+	if a.kind=='dodge' then
+		-- Direction comes from client movement intent, not a destination teleport. Short invulnerability is server-timed.
+		s.dodgeUntil=now+.40; s.slowUntil=0; h.WalkSpeed=s.baseWalkSpeed or 16
+		dash(horizontal,10+(.45*(t-1)),48); glow('MoggDodgeGlow',Color3.fromRGB(138,222,230),.40)
+		effect('Dodge',r.Position,r.Position+horizontal*7,t,p.UserId); send(p,s); return
+	end
+	if a.kind=='shield' then s.shieldUntil=now+stat.duration; s.shieldReduction=stat.shieldReduction; glow('MoggShieldGlow',color(C.Colors[t]),stat.duration); effect(id,r.Position,r.Position,t); send(p,s); return end
+	local damage=stat.damage
+	local counter=a.kind~='laser' and now<(s.counterUntil or 0); local landed=false
+	if counter then damage=damage*1.25 end
+	local endpoint=origin+dir*reach
+	if a.kind=='charge' then dash(horizontal,math.min(15,reach*.70),49+2*t) end
+	local function qualifies(point,victim,ignoreModel)
+		local delta=point-origin; local distance=delta.Magnitude; local planar=flat(delta)
+		if distance>reach+2 or distance<.05 then return false end
+		if a.kind=='laser' then
+			local laserDir=unit(flat(dir)); local projected=planar:Dot(laserDir)
+			if projected<0 or projected>reach then return false end
+			local expectedY=origin.Y+projected*dir.Y/math.max(.15,flat(dir).Magnitude)
+			if (planar-laserDir*projected).Magnitude>4.2+t*.32 or math.abs(point.Y-expectedY)>7 then return false end
+		elseif a.kind=='charge' then
+			local forward=planar:Dot(horizontal)
+			if math.abs(delta.Y)>8 or forward<0 or forward>reach or (planar-horizontal*forward).Magnitude>3.5+t*.35 then return false end
+		elseif a.kind=='cone' then
+			if math.abs(delta.Y)>8 or planar.Magnitude>reach or unit(planar):Dot(horizontal)<.15 then return false end
+		elseif a.kind=='single' then
+			if math.abs(delta.Y)>7 or planar.Magnitude>reach or unit(planar):Dot(horizontal)<.72 then return false end
+		elseif a.kind=='precision' then
+			local projected=delta:Dot(dir)
+			if projected<0 or projected>reach or (delta-dir*projected).Magnitude>3.0+t*.22 then return false end
+		elseif a.kind=='pull' then
+			if math.abs(delta.Y)>8 or planar.Magnitude<2 or planar.Magnitude>reach then return false end
+		elseif math.abs(delta.Y)>11 or planar.Magnitude>reach then return false end
+		local ignore=excludes(p,victim); if ignoreModel then ignore[#ignore+1]=ignoreModel end
+		return lineClear(origin,point,ignore)
+	end
+	-- Single-target powers choose the closest aligned valid enemy before applying any hits.
+	local function push(point)
+		if a.kind=='pull' then return unit(flat(r.Position-point)) end
+		if a.kind=='area' or id=='Jaw' then return unit(flat(point-r.Position)) end
+		return horizontal
+	end
+	local targets={}
+	local function target(point,victim,model,apply)
+		if not qualifies(point,victim,model) then return end
+		local delta=point-origin; local score=delta.Magnitude
+		if a.kind=='precision' then score=(delta-dir*delta:Dot(dir)).Magnitude*10+score*.025
+		elseif a.kind=='single' then score=(1-unit(flat(delta)):Dot(horizontal))*8+score end
+		targets[#targets+1]={point=point,score=score,apply=apply}
+	end
+	for other in pairs(states) do if other~=p then
+			local _,vh,vr=rig(other); local vs=states[other]
+			if vh and vr and vs and not vs.closing and (vs.spawnProtect or 0)<=now and not isSafe(posOf(other)) and not isSafe(posOf(p)) and Bounty.canFight(p,s,other,vs,now) then
+				local victimCar=carFor(vh); local point=victimCar and victimCar.PrimaryPart.Position or vr.Position
+				target(point,other,victimCar,function() return playerDamage(p,other,damage,push(point),stat.knock,stat.slow) end)
+			end
+		end end
+	for _,n in pairs(npcs) do if n.police and n.owner==p and not n.flight then
+			target(n.pos+Vector3.new(0,2.4*n.scale,0),nil,nil,function() return hitPolice(p,s,n,damage,push(n.pos),stat.knock,stat.slow) end)
+		end end
+	local traffic=W:FindFirstChild('MoggTraffic')
+	if traffic then for _,m in ipairs(traffic:GetChildren()) do
+			if m:IsA('Model') and m:GetAttribute('MoggPoliceTarget')==p.UserId and m.PrimaryPart and (m:GetAttribute('MoggPoliceHealth') or 0)>0 then
+				target(m.PrimaryPart.Position,nil,m,function()
+					local hp=m:GetAttribute('MoggPoliceHealth') or 0; if hp<=0 or not m.PrimaryPart then return false end
+					local actual=math.min(hp,damage); hp=math.max(0,hp-damage); m:SetAttribute('MoggPoliceHealth',hp); m:SetAttribute('MoggVehicleHealth',hp)
+					update:FireClient(p,'Hit',m.PrimaryPart.Position+Vector3.new(0,2,0),actual,hp<=0)
+					if hp<=0 then
+						local bridge=SS:FindFirstChild('MoggPoliceTraffic'); if bridge then bridge:Fire('Defeat',p,m) end
+						aura(s,2); s.energy=math.min(100,s.energy+13); message(p,'Police cruiser disabled! +ENERGY'); changed(p,s)
+					end
+					return true
+				end)
+			end
+		end end
+	local focused=a.kind=='single' or a.kind=='precision'
+	if focused then table.sort(targets,function(x,y) return x.score<y.score end) end
+	local hitPoint
+	for _,candidate in ipairs(targets) do
+		if candidate.apply() then landed=true; hitPoint=candidate.point end
+		if focused then break end
+	end
+	if a.kind=='laser' then
+		local params=RaycastParams.new(); params.FilterType=Enum.RaycastFilterType.Exclude; params.FilterDescendantsInstances=excludes(p,nil); params.RespectCanCollide=true
+		local hit=W:Raycast(origin,dir*reach,params); if hit then endpoint=hit.Position end
+		if (endpoint-origin).Magnitude<.1 then endpoint=origin+dir*.1 end
+	elseif a.kind=='area' or a.kind=='pull' then endpoint=r.Position
+	elseif a.kind=='precision' then endpoint=hitPoint or origin+dir*reach
+	elseif a.kind=='single' then endpoint=hitPoint or r.Position+horizontal*math.min(reach,7)
+	elseif a.kind=='charge' then endpoint=r.Position+horizontal*math.min(reach,15)
+	else endpoint=r.Position+horizontal*math.min(reach,9) end
+	effect(id,origin,endpoint,t,p.UserId)
+	if counter and landed then s.counterUntil=0 end
+	if a.kind~='laser' then send(p,s) end
+end
+-- Server validated transaction dispatcher. The client never supplies costs, rewards or damage.
+local function transact(p,s,action,id,extra)
+	if (s.captureUntil or 0)>clock() or type(id)~='string' or #id>64 then return end
+	if action=='OpenNearbyShop' or action=='OpenJobMenu' then
+		local _,h=rig(p); if not h or (action=='OpenNearbyShop' and not carFor(h)) then return end
+		local pos=posOf(p); if not pos then return end
+		local nearest,dist=nil,carFor(h) and 18 or 12
+		for _,shop in ipairs(shops) do
+			local d=(shop.position-pos).Magnitude
+			if d<=dist then nearest,dist=shop,d end
+		end
+		if nearest and interact(p,s,nearest.kind,true) then
+			local kind=nearest.kind
+			send(p,s); update:FireClient(p,'Shop',(action=='OpenJobMenu' or kind=='Tower' or kind=='Hotel' or kind=='Marina') and ('Jobs:'..kind) or kind)
+		elseif action=='OpenJobMenu' then send(p,s); update:FireClient(p,'Shop','Jobs')
+		else message(p,'Drive closer to a shop terminal [G].') end
+		return
+	end
+	-- Do not silently ignore physical purchases/equipment changes while seated.
+	if action=='Buy' or action=='Equip' or action=='Sell' or action=='Insure' or action=='BuyCar' or action=='Recall' or action=='Deposit' or action=='Withdraw' or action=='Challenge' or action=='Tune' then
+		local _,h=rig(p)
+		if carFor(h) then message(p,'Exit your car to complete this shop transaction.'); return end
+	end
+	local item=C.Items[id]
+	if action=='JobActivity' then Jobs.activityInput(p,s,id,extra)
+	elseif action=='JobLock' then Jobs.lockInput(p,s,id,extra)
+	elseif action=='JobTiming' then Jobs.timing(p,s,id)
+	elseif action=='JobStart' then Jobs.start(p,s,id)
+	elseif action=='JobCancel' then Jobs.cancel(p,s)
+	elseif action=='Equip' then
+		local _,h=rig(p); if item and own(s,id) and h and not carFor(h) then s.d.equipped[item.slot]=id; appearance(p,s); changed(p,s) end
+	elseif action=='Buy' and item and interact(p,s,item.shop) then
+		if own(s,id) then message(p,'Already owned. Equip it in your inventory.'); return end
+		if spend(s,item.price) then s.d.owned[id]=true; s.d.equipped[item.slot]=id; appearance(p,s); message(p,'Purchased '..item.name); changed(p,s) else message(p,'Not enough cash.') end
+	elseif action=='Steal' then
+		message(p,'Plan a raid at the Fight Club using CITY JOBS [J].')
+	elseif action=='Sell' and item and item.tier>1 and own(s,id) and interact(p,s,'Pawn') then
+		s.d.owned[id]=nil; s.d.insured[id]=nil; if s.d.equipped[item.slot]==id then fallbackEquip(s,item.slot); appearance(p,s) end
+		addCash(s,math.floor(item.price*.45)); message(p,'Sold '..item.name); changed(p,s)
+	elseif action=='Insure' and item and item.tier>1 and own(s,id) and not s.d.insured[id] and interact(p,s,'Insurance') then
+		local price=math.max(80,math.floor(item.price*.22))
+		if spend(s,price) then s.d.insured[id]=true; message(p,'Protected: '..item.name); changed(p,s) else message(p,'Not enough cash.') end
+	elseif action=='BuyCar' and C.Cars[id] and interact(p,s,'Auto') then
+		if s.d.cars[id] then message(p,'Already owned. Use Recall.'); return end
+		if spend(s,C.Cars[id].price) then s.d.cars[id]=true; message(p,'Vehicle purchased: '..id..' — use Recall to spawn it.'); changed(p,s) else message(p,'Not enough cash.') end
+	elseif action=='Tune' and C.Cars[id] and s.d.cars[id] and interact(p,s,'Auto') and type(extra)=='string' and C.Upgrades[extra] then
+		local u=C.Upgrades[extra]; s.d.tuning[id]=s.d.tuning[id] or {}; local owned=s.d.tuning[id]
+		if owned[extra] then message(p,'Upgrade already installed. Recall your car.'); return end
+		if spend(s,u.price) then owned[extra]=true; message(p,'Installed '..u.name..' - recall your car to apply.'); changed(p,s) else message(p,'Not enough cash.') end
+	elseif action=='Recall' and C.Cars[id] and s.d.cars[id] and interact(p,s,'Auto') then
+		if clock()<(s.recallAt or 0) then message(p,'Garage is preparing your vehicle.'); return end
+		s.recallAt=clock()+8
+		local bridge=SS:FindFirstChild('MoggGarageSpawn')
+		if bridge and bridge:IsA('BindableFunction') then
+			local ok,result=pcall(function() return bridge:Invoke(p,id,s.d.tuning[id] or {}) end)
+			if ok and result then message(p,'Your '..id..' is waiting on the nearby road.'); update:FireClient(p,'Car',result) else message(p,'No free road space. Try again.') end
+		else message(p,'Garage bridge missing — install TrafficController 7.4.') end
+	elseif (action=='Deposit' or action=='Withdraw') and interact(p,s,'Bank') then
+		local value=tonumber(id); if not finite(value) or value<1 then return end; value=math.floor(value)
+		if action=='Deposit' then if value>s.d.cash or s.d.bank+value>MAX_MONEY then return end; s.d.cash=s.d.cash-value; s.d.bank=s.d.bank+value
+		else if value>s.d.bank or s.d.cash+value>MAX_MONEY then return end; s.d.bank=s.d.bank-value; s.d.cash=s.d.cash+value end; changed(p,s)
+	elseif action=='Challenge' and interact(p,s,'Fight') then
+		if s.wanted>0 or s.mission then message(p,'Finish your current recruitment attempt first.'); return end
+		if clock()<(s.challengeAt or 0) then message(p,'The next fight is not ready yet.'); return end
+		s.challengeAt=clock()+120; aura(s,30); startPursuit(p,s,math.max(2,wantedFromAura(s.aura)))
+	end
+end
+request.OnServerEvent:Connect(function(p,action,id,extra)
+	local s=states[p]; if not s or s.closing or type(action)~='string' or #action>32 then return end
+	local now=clock(); s.tokens=math.min(24,(s.tokens or 24)+(now-(s.tokenAt or now))*15); s.tokenAt=now
+	if s.tokens<1 then return end; s.tokens=s.tokens-1
+	if action=='Sync' then if now-(s.lastSync or 0)>=.5 then s.lastSync=now; send(p,s) end; return end
+	if action=='Ability' then if type(id)=='string' and #id<32 and vector(extra) then ability(p,s,id,extra) end; return end
+	if now-(s.lastTransaction or 0)<.18 then return end; s.lastTransaction=now
+	transact(p,s,action,id,extra)
+end)
+local function onCharacter(p,s,char)
+	local h=char:WaitForChild('Humanoid',10); local r=char:WaitForChild('HumanoidRootPart',10); if not h or not r or p.Character~=char or s.closing then return end
+	Jobs.clearPose(p,s); s.jobPoseUntil=0; s.spawnProtect=clock()+12; s.disruptedUntil=0; s.retaliate={}; s.energy=100; s.shieldUntil=0; s.buffUntil=0; s.slowUntil=0; s.dodgeUntil=0; s.counterUntil=0; s.counterEarnedAt=nil; s.actionUntil=0; s.lastDamageAt=clock(); s.lastHit=nil; s.vehicleExitGrace=0; s.baseWalkSpeed=h.WalkSpeed; applyPerks(p,s)
+	h.Died:Connect(function()
+		if s.closing or p.Character~=char then return end
+		local now=clock(); local last=s.lastHit; local attacker=last and last.player; local killer=attacker and states[attacker]
+		local hadBounty=Bounty.active(s,now)
+		local eligible=last and now-last.time<12 and killer and attacker~=p and not killer.closing and not isSafe(r.Position)
+		if hadBounty and eligible then
+			local reward=Bounty.claim(p,s,attacker,killer,last,h.MaxHealth,now)
+			if reward>0 then
+				message(attacker,'BOUNTY CLAIMED: '..p.Name..' +$'..reward); changed(attacker,killer)
+				message(p,'Bounty claimed. Unsecured raid loot lost.')
+			else message(attacker,'Bounty not paid: contribution or repeat-target limit.') end
+		elseif not hadBounty and s.wanted==0 and eligible then
+			local fair=Bounty.power(killer)-Bounty.power(s)<2
+			if fair then
+				local candidates={}
+				for _,slot in ipairs(C.Slots) do local id=s.d.equipped[slot]; local i=C.Items[id]; if i and i.tier>1 and own(s,id) and not s.d.insured[id] then candidates[#candidates+1]=id end end
+				if #candidates>0 then
+					local id=candidates[rng:NextInteger(1,#candidates)]
+					if addDrop(id,r.Position,p.UserId,attacker.UserId) then
+						s.d.owned[id]=nil; s.d.insured[id]=nil; fallbackEquip(s,C.Items[id].slot); message(p,'Dropped '..C.Items[id].name)
+					end
+				end
+				killer.pvpRewards=killer.pvpRewards or {}; local reward=now>(killer.pvpRewards[p.UserId] or 0) and mogCash(killer,6) or 0; killer.pvpRewards[p.UserId]=now+60
+				aura(killer,8); killer.d.wins+=1; message(attacker,'PvP victory! +$'..reward); changed(attacker,killer)
+			else aura(killer,8); message(attacker,'Uneven fight: no loot or cash reward.'); changed(attacker,killer) end
+		end
+		s.bounty=nil
+		Jobs.cancel(p,s,'Job failed: you were defeated.')
+		s.lastHit=nil; s.energy=100; s.contractEnd=nil
+		if s.wanted>0 then endPursuit(p,s,false) else s.aura=math.max(0,s.aura-8); changed(p,s) end
+	end)
+	-- Wait briefly for Roblox avatar accessories/scales to be applied.
+	task.delay(.8,function() if states[p]==s and p.Character==char then appearance(p,s) end end)
+end
+local function playerAdded(p)
+	if states[p] or loading[p] then return end
+	loading[p]=true
+	p:SetAttribute('MoggProfileStatus','Loading')
+	local ok,d,persist=pcall(load,p)
+	loading[p]=nil
+	if not ok then
+		warn('[Mogg 1.8] Profile load error for',p.UserId,tostring(d))
+		if Run:IsStudio() then d,persist=C.Starter(),false else d=nil end
+	end
+	if not d then p:SetAttribute('MoggProfileStatus','Load failed') end
+	if not d then if p.Parent==Players then p:Kick('Unable to safely load Mogg profile. Please rejoin.') end; return end
+	local pendingCapture
+	if d.pendingPursuit then
+		local fine,lost=confiscate(d); pendingCapture={cash=fine,items=lost,id=tostring(clock())}
+		d.protectionExpires=0
+	end
+	d.mission=false
+	local s={d=d,persist=persist,aura=0,energy=100,wanted=0,pursuitEnd=0,mission=d.mission==true,cooldowns={},lastSave=clock(),tokens=24,tokenAt=clock(),spawnProtect=clock()+8}
+	if p.Parent~=Players then save(p,s,true); return end
+	if pendingCapture then s.capture=pendingCapture; s.captureUntil=clock()+6 end
+	states[p]=s; p:SetAttribute('MoggProfileStatus','Ready'); print('[Mogg 1.8] Profile ready:',p.Name); setLeader(p,s)
+	p.CharacterAdded:Connect(function(char) onCharacter(p,s,char) end)
+	if p.Character then task.spawn(onCharacter,p,s,p.Character) end
+	changed(p,s)
+end
+local function startPlayer(p)
+	local ok,err=xpcall(function() playerAdded(p) end,debug.traceback)
+	if not ok then loading[p]=nil; p:SetAttribute('MoggProfileStatus','Initialization error'); warn('[Mogg 1.8] Player initialization:',err) end
+end
+Players.PlayerAdded:Connect(startPlayer)
+for _,p in ipairs(Players:GetPlayers()) do task.spawn(startPlayer,p) end
+Players.PlayerRemoving:Connect(function(p)
+	local s=states[p]; if not s then return end
+	s.closing=true; Jobs.clearPose(p,s); clearPolice(p); save(p,s,true); states[p]=nil
+end)
+game:BindToClose(function()
+	local pending=0
+	for p,s in pairs(states) do if not s.closing then s.closing=true; pending=pending+1; task.spawn(function() save(p,s,true); pending=pending-1 end) end end
+	local untilTime=clock()+25; while pending>0 and clock()<untilTime do task.wait(.1) end
+end)
+-- NPC AI: one bounded simulation loop; police pathfinding is limited to 2 concurrent jobs.
+local jobs=0
+local function pathTo(n,target)
+	if jobs>=2 or n.pathBusy or clock()<(n.pathAt or 0) then return end
+	n.pathAt=clock()+2.1; n.pathBusy=true; jobs=jobs+1
+	task.spawn(function()
+		local ok,waypoints=pcall(function()
+			local path=PFS:CreatePath({AgentRadius=1.1,AgentHeight=4.5,AgentCanJump=false,WaypointSpacing=5})
+			path:ComputeAsync(n.pos+Vector3.new(0,.15,0),target)
+			return path.Status==Enum.PathStatus.Success and path:GetWaypoints() or nil
+		end)
+		if npcs[n.model] then n.pathBusy=false; if ok and waypoints then n.waypoints=waypoints; n.waypoint=2 end end
+		jobs=math.max(0,jobs-1)
+	end)
+end
+-- Predict ordinary movement only for a short, bounded lead. Never track after lock.
+local function policeLead(r,target,seconds)
+	local v=flat(r.AssemblyLinearVelocity)
+	if v.Magnitude>24 then v=v.Unit*24 end
+	return target+v*seconds
+end
+-- Move during melee windup, with the same ground and obstacle checks as pursuit.
+local function policeLunge(n,goal,dt,speed,ignore)
+	local delta=flat(goal-n.pos); local d=delta.Magnitude
+	if d<2.6 then return end
+	local dir=delta.Unit; local step=math.min(speed*dt,d-2.6)
+	local from=n.pos+Vector3.new(0,2.4*n.scale,0)
+	if not lineClear(from,from+dir*(step+1),ignore) then return end
+	local nextPos=n.pos+dir*step; local y=floorAt(nextPos)
+	if y and math.abs(y-n.pos.Y)<=2.5 then n.pos=Vector3.new(nextPos.X,y,nextPos.Z); n.dir=dir end
+end
+local function policeStep(n,dt)
+	local owner=n.owner; local s=states[owner]; local char,h,r=rig(owner)
+	if not s or s.wanted==0 or clock()>=(s.pursuitEnd or 0) or not r or s.closing then destroyNPC(n); return end
+	local target=posOf(owner); local delta=flat(target-n.pos); local dist=delta.Magnitude
+	if dist>185 or math.abs(target.Y-n.pos.Y)>35 then destroyNPC(n); return end
+	local role=n.role or PoliceRoles.Recruiter
+	local from=n.pos+Vector3.new(0,2.4*n.scale,0); local targetCenter=target
+	local clear=lineClear(from,targetCenter,excludes(nil,owner)); local now=clock()
+	local attackRange=role.range
+	if now<(n.staggerUntil or 0) then pose(n,0); return end
+	local ignore=excludes(nil,owner)
+	local protected=now<math.max(s.spawnProtect or 0,s.vehicleExitGrace or 0)
+	local inRange=clear and dist<attackRange and math.abs(target.Y-n.pos.Y)<12 and not protected
+	if n.windupAt then
+		local kind=n.windupKind or role.kind; local radius=n.windupRadius or role.radius
+		local closeAttack=kind=='melee' or kind=='rush'
+		local locked=n.windupTarget
+		-- Pursue during the tell, then commit to the announced strike.
+		if closeAttack and not protected then
+			local goal=locked or policeLead(r,targetCenter,.15)
+			policeLunge(n,goal,dt,role.speed+(kind=='rush' and 7 or 3),ignore)
+		end
+		if not locked then
+			n.dir=unit(flat(targetCenter-n.pos)); pose(n,closeAttack and now*12 or 0)
+			if now<n.windupAt then return end
+			local delay=closeAttack and .25 or .34
+			locked=carFor(h) and targetCenter or policeLead(r,targetCenter,delay)
+			local lockOrigin=n.pos+Vector3.new(0,2.4*n.scale,0)
+			-- A prediction must not extend through a wall.
+			if not lineClear(lockOrigin,locked,ignore) then locked=targetCenter end
+			n.windupTarget=locked; n.windupAt=now+delay
+			s.nextPoliceWindup=math.max(s.nextPoliceWindup or 0,n.windupAt+.08)
+			effect(kind=='laser' and 'PoliceAimLock' or kind=='disrupt' and 'PoliceDisruptLock' or 'PoliceAreaLock',lockOrigin,locked,radius)
+			return
+		end
+		n.dir=unit(flat(locked-n.pos)); pose(n,closeAttack and now*12 or 0)
+		if now<n.windupAt then return end
+		n.windupAt=nil; n.windupTarget=nil; n.model:SetAttribute('Windup',false); n.attackAt=now+role.interval
+		local strikeFrom=n.pos+Vector3.new(0,2.4*n.scale,0)
+		local strikeDist=flat(targetCenter-n.pos).Magnitude
+		local canStrike=not protected and strikeDist<=attackRange+2 and math.abs(targetCenter.Y-n.pos.Y)<10
+			and lineClear(strikeFrom,targetCenter,ignore) and lineClear(strikeFrom,locked,ignore)
+		if canStrike and now>=(s.nextPoliceStrike or 0) then
+			local damage=role.damage+(n.level-1)*1.8
+			local hit
+			if kind=='laser' then
+				hit=inWarningLine(strikeFrom,locked,targetCenter,radius)
+			else
+				hit=flat(targetCenter-locked).Magnitude<=radius and math.abs(targetCenter.Y-locked.Y)<7
+				if closeAttack then hit=hit and strikeDist<=radius+2.5 end
+			end
+			if hit then
+				s.nextPoliceStrike=now+math.max(.36,.68-s.wanted*.045)
+				local applied=playerDamage(nil,owner,damage,delta,(kind=='area' and 17 or kind=='rush' and 10 or 0))
+				if applied and kind=='disrupt' and not carFor(h) and h.Health>0 then
+					s.energy=math.max(0,s.energy-22); s.disruptedUntil=now+1.8
+					message(owner,'AURA DISRUPTED! Dodge and shield still work.'); send(owner,s)
+				end
+			end
+			effect(kind=='laser' and 'PoliceLaser' or kind=='disrupt' and 'PoliceDisruptHit' or 'PoliceAreaHit',strikeFrom,locked,kind=='laser' and n.level or radius)
+		end
+		return
+	end
+	if inRange and now>=n.attackAt and now>=(s.nextPoliceWindup or 0) and now>=(s.nextPoliceStrike or 0) then
+		local kind=role.kind; local radius=role.radius
+		if kind=='commander' then
+			n.attackCycle=(n.attackCycle or 0)+1
+			kind=(n.attackCycle%2==1 or dist>21) and 'laser' or 'area'; radius=kind=='laser' and 5.2 or 11
+		end
+		local trackingTime=math.max(.25,role.windup-.30)
+		s.nextPoliceWindup=now+role.windup+.18; n.windupAt=now+trackingTime; n.windupTarget=nil; n.windupKind=kind; n.windupRadius=radius; n.dir=unit(delta)
+		n.model:SetAttribute('Windup',true); n.model:SetAttribute('AttackKind',kind)
+		effect('PoliceWarn',from,targetCenter,n.level)
+		pose(n,0); return
+	end
+	local wantedDistance=role.stand
+	local direction=unit(delta)
+	-- Cut off ordinary movement instead of following the player's previous position.
+	if clear and not carFor(h) and dist>10 and (n.roleId=='Sprinter' or n.roleId=='Recruiter') then direction=unit(flat(policeLead(r,target,.35)-n.pos)) end
+	-- Fast units circle; ranged units try to back away from close attackers.
+	local strafing=false
+	if clear and dist<wantedDistance then
+		if n.roleId=='Sprinter' and dist>2.5 then direction=Vector3.new(-direction.Z,0,direction.X)*(n.strafeSide or 1); strafing=true
+		elseif (n.roleId=='Hunter' or n.roleId=='Disruptor') and dist<wantedDistance*.55 then direction=-direction; strafing=true
+		else pose(n,0); return end
+	end
+	if not clear then
+		local wp=n.waypoints and n.waypoints[n.waypoint or 2]
+		if wp and (flat(wp.Position-n.pos)).Magnitude<2 then n.waypoint=n.waypoint+1; wp=n.waypoints[n.waypoint] end
+		if wp then direction=unit(flat(wp.Position-n.pos)) else pathTo(n,target) end
+	else n.waypoints=nil end
+	local speed=role.speed+(n.level-1)*.75; if now<(n.slowUntil or 0) then speed=speed*.45 end
+	local separate=Vector3.zero
+	for _,other in pairs(npcs) do if other~=n and other.police and other.owner==owner and not other.flight then local away=flat(n.pos-other.pos); local d=away.Magnitude; if d>.05 and d<4.5 then separate=separate+away.Unit*(1-d/4.5) end end end
+	if separate.Magnitude>.01 then direction=unit(direction+separate*.65) end
+	local step=strafing and speed*dt*.65 or math.min(speed*dt,math.max(0,dist-wantedDistance*.5)); local proposed=n.pos+direction*step
+	if not lineClear(from,from+direction*(step+1),excludes(nil,owner)) then
+		pathTo(n,target); local side=Vector3.new(-direction.Z,0,direction.X); local moved=false
+		for _,v in ipairs({side,-side}) do if lineClear(from,from+v*(step+1),excludes(nil,owner)) then proposed=n.pos+v*step; direction=v; moved=true; break end end
+		if not moved then pose(n,0); return end
+	end
+	local y=floorAt(proposed); if not y or math.abs(y-n.pos.Y)>2.5 then return end
+	n.pos=Vector3.new(proposed.X,y,proposed.Z); n.dir=strafing and unit(delta) or direction; pose(n,now*speed*.6)
+end
+local function civilianStep(n,dt)
+	if n.mogged and clock()-n.moggedAt>5 then destroyNPC(n); return end
+	local r=n.route; if not r then destroyNPC(n); return end
+	n.routeT=n.routeT+dt*n.speed*n.routeSign
+	if n.routeT>=r.length then n.routeT=r.length; n.routeSign=-1 elseif n.routeT<=0 then n.routeT=0; n.routeSign=1 end
+	n.pos=r.a:Lerp(r.b,n.routeT/r.length); n.dir=unit(flat(r.b-r.a))*n.routeSign; pose(n,clock()*n.speed*4)
+end
+local function nearestDistance(v,positions)
+	local dist=math.huge; for _,pos in ipairs(positions) do dist=math.min(dist,(pos-v).Magnitude) end; return dist
+end
+local function spawnCivilians(positions)
+	if #positions==0 or #routes==0 then return end
+	local used={}; local civ=0
+	for _,n in pairs(npcs) do if not n.police then
+			if not n.flight and (nearestDistance(n.pos,positions)>175 or not n.route or not routeKeys[n.route.key]) then destroyNPC(n)
+			else civ=civ+1; if n.route then used[n.route.key]=true end end
+		end end
+	local target=math.min(MAX_CIVILIANS,math.max(14,#positions*12))
+	if civ>=target then return end
+	local candidates={}
+	for _,r in ipairs(routes) do local d=nearestDistance(r.mid,positions); if not used[r.key] and d<145 and d>9 then candidates[#candidates+1]={r=r,d=d+rng:NextNumber(0,26)} end end
+	table.sort(candidates,function(a,b) return a.d<b.d end)
+	local made=0
+	for _,v in ipairs(candidates) do
+		if civ>=target or made>=5 then break end
+		local r=v.r; local pos=r.a:Lerp(r.b,rng:NextNumber(.15,.85)); local tooClose=false
+		for _,n in pairs(npcs) do if not n.police and (n.pos-pos).Magnitude<7 then tooClose=true; break end end
+		if not tooClose then local n=createNPC(pos,r,nil,1); n.routeT=(pos-r.a).Magnitude; n.routeSign=rng:NextNumber()<.5 and -1 or 1; civ=civ+1; made=made+1 end
+	end
+end
+local function spawnPolice(p,s)
+	local pos=posOf(p); if not pos or s.wanted==0 or clock()<(s.nextPolice or 0) then return end
+	local policeCount=0; for _,n in pairs(npcs) do if n.police then policeCount=policeCount+1 end end
+	local _,h=rig(p); local driving=carFor(h)~=nil
+	local footPressure=not driving and clock()<(s.footPressureUntil or 0)
+	local cap=driving and math.min(5,s.wanted+1) or math.min(7,s.wanted+1+(s.wanted>=3 and 1 or 0))
+	if policeCount>=MAX_POLICE or policeFor(p)>=cap then return end
+	s.nextPolice=clock()+(footPressure and 1.15 or math.max(1.8,4.7-s.wanted*.5))
+	local counts={}
+	for _,n in pairs(npcs) do if n.police and n.owner==p and not n.flight then counts[n.roleId or 'Recruiter']=(counts[n.roleId or 'Recruiter'] or 0)+1 end end
+	local pool=s.wanted==1 and {'Recruiter'} or s.wanted==2 and {'Recruiter','Hunter','Sprinter'} or s.wanted==3 and {'Recruiter','Hunter','Sprinter','Juggernaut'} or s.wanted==4 and {'Hunter','Sprinter','Juggernaut','Disruptor'} or {'Hunter','Sprinter','Juggernaut','Disruptor','Commander'}
+	local roleId=nil; local best=math.huge
+	for _,id in ipairs(pool) do
+		if id~='Commander' or not counts.Commander then
+			local score=(counts[id] or 0)*3+rng:NextNumber()
+			if id=='Commander' and not driving then score-=1 end
+			if footPressure and (id=='Juggernaut' or id=='Disruptor') then score-=.5 end
+			if score<best then best=score; roleId=id end
+		end
+	end
+	roleId=roleId or 'Hunter'
+	local options={}
+	for _,r in ipairs(routes) do local d=(r.mid-pos).Magnitude; if d>27 and d<85 then options[#options+1]=r.mid end end
+	if #options==0 then return end
+	for _=1,8 do
+		local at=options[rng:NextInteger(1,#options)]; local free=true
+		for _,n in pairs(npcs) do if (n.pos-at).Magnitude<7 then free=false; break end end
+		if free then local n=createNPC(at,nil,p,s.wanted,roleId); n.strafeSide=rng:NextInteger(0,1)==0 and -1 or 1; return end
+	end
+end
+local policeCarAttack={}
+local function updatePoliceCars(spawnPass)
+	local bridge=SS:FindFirstChild('MoggPoliceTraffic'); local traffic=W:FindFirstChild('MoggTraffic'); if not bridge or not traffic then return end
+	local now=clock(); local seen={}
+	if spawnPass then for p,s in pairs(states) do
+		local _,h=rig(p); local car=carFor(h)
+		local driving=car~=nil and car:GetAttribute('VehicleMode')=='Player'
+		local boxed=driving and car:GetAttribute('PoliceBoxed')==true
+		if boxed and not s.policeBoxNotice then message(p,'VEHICLE BLOCKED! Press F to exit and fight or escape.'); s.policeBoxNotice=true
+		elseif not boxed then s.policeBoxNotice=false end
+		if s.wanted>0 and not s.closing and h and now<(s.pursuitEnd or 0) then
+			-- Entering a car calls reinforcements on the next one-second update.
+			-- TrafficController validates actual seat occupancy and enforces the fleet limits.
+			if driving and not s.pursuitDriving then s.nextPoliceCar=now end
+			if (driving or s.wanted>=2) and now>=(s.nextPoliceCar or 0) then
+				s.nextPoliceCar=now+(driving and 2 or 7); bridge:Fire('Spawn',p,s.wanted)
+			end
+			s.pursuitDriving=driving
+		else s.pursuitDriving=false end
+	end end
+	for _,m in ipairs(traffic:GetChildren()) do
+		if m:IsA('Model') and m.PrimaryPart and m:GetAttribute('MoggPoliceTarget') and (m:GetAttribute('MoggPoliceHealth') or 0)>0 then
+			local target=Players:GetPlayerByUserId(m:GetAttribute('MoggPoliceTarget'))
+			local s=target and states[target]; local pos=target and posOf(target); seen[m]=true
+			if s and s.wanted>0 and now<(s.pursuitEnd or 0) and pos then
+				local from=m.PrimaryPart.Position+Vector3.new(0,2,0); local distance=(pos-from).Magnitude
+				local attack=policeCarAttack[m] or {ready=0}; policeCarAttack[m]=attack
+				local ignore=excludes(nil,target); ignore[#ignore+1]=m
+				local _,targetHum,targetRoot=rig(target)
+				local targetCar=carFor(targetHum)
+				if targetCar and not spawnPass then continue end
+				local valid=targetHum~=nil and distance<(targetCar and 42 or 34) and now>=math.max(s.spawnProtect or 0,s.vehicleExitGrace or 0) and lineClear(from,pos,ignore)
+				local level=m:GetAttribute('MoggPoliceLevel') or 2
+				if attack.windup then
+					if now>=attack.windup then
+						local warned=attack.target or pos; attack.windup=nil; attack.target=nil; attack.ready=now+(targetCar and 1.35 or 2.25)
+						if valid and now>=(s.nextPoliceStrike or 0) then
+							s.nextPoliceStrike=now+.85
+							if lineClear(from,warned,ignore) and inWarningLine(from,warned,pos,targetCar and 8 or 5.8) then playerDamage(nil,target,targetCar and (19+level*4) or (7+level*1.5)) end
+							effect('PoliceLaser',from,warned,level)
+						end
+					end
+				elseif valid and now>=attack.ready and now>=(s.nextPoliceWindup or 0) then
+					local delay=targetCar and .8 or .46
+					s.nextPoliceWindup=now+delay+.12; attack.windup=now+delay
+					local predicted=not targetCar and targetRoot and policeLead(targetRoot,pos,delay) or pos
+					attack.target=lineClear(from,predicted,ignore) and predicted or pos
+					effect(targetCar and 'PoliceWarnRanged' or 'PoliceAimLock',from,attack.target,targetCar and level or 5.8)
+				end
+			end
+		end
+	end
+	for m in pairs(policeCarAttack) do if not seen[m] then policeCarAttack[m]=nil end end
+end
+local previousCars={}
+local function carSweeps(dt)
+	local traffic=W:FindFirstChild('MoggTraffic'); local sweeps={}; local seen={}
+	if traffic then for _,m in ipairs(traffic:GetChildren()) do
+			if m:IsA('Model') and m:GetAttribute('MoggVehicle') and m:GetAttribute('VehicleMode')=='Player' then
+				local b=m.PrimaryPart; local seat=m:FindFirstChild('DriverSeat'); local occupant=seat and seat.Occupant
+				local driver=occupant and Players:GetPlayerFromCharacter(occupant.Parent)
+				if b and driver and states[driver] then
+					local current=b.Position; local old=previousCars[m] or current; previousCars[m]=current; seen[m]=true
+					local speed=m:GetAttribute('Speed') or 0; local delta=flat(current-old)
+					if speed>=7 and delta.Magnitude<math.max(18,dt*90) then sweeps[#sweeps+1]={driver=driver,old=old,pos=current,delta=delta,cf=b.CFrame,size=b.Size,speed=speed} end
+				end
+			end
+		end end
+	for m in pairs(previousCars) do if not seen[m] then previousCars[m]=nil end end
+	return sweeps
+end
+local function vehicleImpact(n,sweeps)
+	if n.flight then return end
+	for _,c in ipairs(sweeps) do
+		if math.abs(n.pos.Y-c.pos.Y)<5 then
+			local d2=c.delta:Dot(c.delta); local u=d2>.0001 and math.clamp(flat(n.pos-c.old):Dot(c.delta)/d2,0,1) or 1
+			local centre=c.old:Lerp(c.pos,u); local lp=c.cf:VectorToObjectSpace(n.pos-centre)
+			if math.abs(lp.X)<c.size.X/2+.8 and math.abs(lp.Z)<c.size.Z/2+.8 then
+				local dir=d2>.0025 and unit(c.delta) or c.cf.LookVector
+				local s=states[c.driver]
+				if n.police then
+					if n.owner==c.driver and s and clock()>(n.carHitAt or 0) then
+						n.carHitAt=clock()+1; hitPolice(c.driver,s,n,math.min(55,c.speed*.9),dir,35)
+					end
+				else
+					knockNPC(n,dir,12+c.speed*.55,true)
+					if s then aura(s,2) end
+				end
+				return
+			end
+		end
+	end
+end
+-- Car theft is authoritative: a player actually seated in a traffic car for 25s can
+-- acquire that vehicle model as a stolen garage license once, raising Status and Aura.
+-- Auto-lock arcade weapons target only the driver's own active police pursuers.
+local function vehicleWeapon(p,s,now)
+	local _,h=rig(p); local car=carFor(h)
+	if not car or car:GetAttribute('MoggGarageOwner')~=p.UserId or car:GetAttribute('VehicleMode')~='Player' or s.wanted<=0 or (s.captureUntil or 0)>now or now<(s.nextTurret or 0) then return end
+	local seat=car:FindFirstChild('DriverSeat'); if not seat or seat.Occupant~=h then return end
+	local weapon=car:GetAttribute('MoggTurret'); if weapon~='Laser' and weapon~='Pulse' then return end
+	local emitter=car:FindFirstChild('AuraEmitter'); local origin=emitter and emitter.Position or car.PrimaryPart.Position+Vector3.new(0,3.4,0)
+	local range=weapon=='Pulse' and 78 or 65; local damage=weapon=='Pulse' and 30 or 14
+	s.nextTurret=now+(weapon=='Pulse' and 1.5 or .8)
+	local best,dist,npc=nil,range,nil
+	for _,n in pairs(npcs) do if n.police and n.owner==p and not n.flight and n.hp>0 then
+			local at=n.pos+Vector3.new(0,2.4*n.scale,0); local d=(at-origin).Magnitude
+			if d<dist and lineClear(origin,at,excludes(p,nil)) then best,dist,npc=at,d,n end
+		end end
+	local target=nil; local traffic=W:FindFirstChild('MoggTraffic')
+	if traffic then for _,m in ipairs(traffic:GetChildren()) do if m:IsA('Model') and m.PrimaryPart and m:GetAttribute('MoggPoliceTarget')==p.UserId and (m:GetAttribute('MoggPoliceHealth') or 0)>0 then
+				local at=m.PrimaryPart.Position+Vector3.new(0,1,0); local d=(at-origin).Magnitude; local ignore=excludes(p,nil); ignore[#ignore+1]=m
+				if d<dist and lineClear(origin,at,ignore) then best,dist,target,npc=at,d,m,nil end
+			end end end
+	if not best then return end
+	if target then
+		local hp=target:GetAttribute('MoggPoliceHealth'); local left=math.max(0,hp-damage)
+		target:SetAttribute('MoggPoliceHealth',left); target:SetAttribute('MoggVehicleHealth',left)
+		update:FireClient(p,'Hit',best,math.min(hp,damage),left<=0)
+		if left<=0 then local bridge=SS:FindFirstChild('MoggPoliceTraffic'); if bridge then bridge:Fire('Defeat',p,target) end; aura(s,2) end
+	elseif npc then hitPolice(p,s,npc,damage,nil,0,nil) end
+	effect(weapon=='Pulse' and 'TurretPulse' or 'TurretLaser',origin,best,1,p.UserId)
+end
+local function trackCars(p,s,now)
+	local _,h=rig(p); local car=carFor(h)
+	if car~=s.drivenCar then s.drivenCar=car; s.drivenSince=now end
+	if car and C.Cars[car.Name] and not s.d.cars[car.Name] and not car:GetAttribute('MoggGarageOwner') and now-(s.drivenSince or now)>=25 then
+		s.d.cars[car.Name]=true; aura(s,18); message(p,'STOLEN VEHICLE REGISTERED: '..car.Name); changed(p,s)
+	end
+end
+-- CityBuilder and the expansion generate asynchronously. Start on core sidewalks,
+-- then rebuild when expansion and decor are ready; never replace usable routes with zero.
+local errorsAt={}
+local function stage(name,fn)
+	local ok,result=xpcall(fn,debug.traceback)
+	if not ok then
+		local now=clock()
+		if now-(errorsAt[name] or -1000)>10 then errorsAt[name]=now; warn('[Mogg 1.8] '..name..': '..tostring(result)) end
+	end
+	return ok,result
+end
+local function discover()
+	map=W:FindFirstChild('Map')
+	core=map and map:FindFirstChild('GeneratedCity')
+	city=map and map:FindFirstChild('ExpandedCity')
+	return core~=nil
+end
+task.spawn(function()
+	local lastCount=-1; local attempts=0; local finalRefresh=false
+	while true do
+		if discover() then
+			local detail=city and city:FindFirstChild('StreetDetails')
+			local sidewalks=detail and detail:FindFirstChild('Sidewalks')
+			local countNow=sidewalks and #sidewalks:GetChildren() or 0
+			local fullyDecorated=city and city:FindFirstChild('Vegetation') and city:FindFirstChild('StreetFurniture') and city:FindFirstChild('LooksmaxSatireAds')
+			if #routes==0 or countNow~=lastCount or (fullyDecorated and not finalRefresh) then
+				local groundOK=stage('Ground discovery',groundRefresh)
+				local ok,ready=stage('Route generation',rebuildRoutes)
+				if groundOK and ok and ready then
+					lastCount=countNow
+					if fullyDecorated then finalRefresh=true end
+					RS:SetAttribute('MoggGameplayBoot','Ready · '..#routes..' routes')
+				end
+			end
+			if #routes>0 and finalRefresh then break end
+		end
+		attempts=attempts+1
+		if attempts==5 and #routes==0 then warn('[Mogg 1.8] No sidewalks yet; continuing to retry') end
+		task.wait(3)
+	end
+end)
+-- Shop creation is independent of route discovery and profiles.
+task.spawn(function()
+	local start=clock()
+	repeat task.wait(1); discover() until core and (city and city:FindFirstChild('StreetFurniture') and city:FindFirstChild('LooksmaxSatireAds') or clock()-start>20) or clock()-start>90
+	if not core then warn('[Mogg 1.8] No city available for shops'); return end
+	stage('Shop ground discovery',groundRefresh)
+	stage('Shop generation',setupShops)
+	remotes:SetAttribute('ShopCount',#shops)
+end)
+local accumulator,slowTick,spawnTick,carAttackTick=0,0,0,0
+Run.Heartbeat:Connect(function(dt)
+	accumulator=math.min(.25,accumulator+dt); if accumulator<.10 then return end
+	local step=accumulator; accumulator=0; slowTick=slowTick+step; spawnTick=spawnTick+step; carAttackTick=carAttackTick+step
+	if #routes>0 then
+		local sweeps=carSweeps(step)
+		for _,n in pairs(npcs) do
+			if n.flight then flightStep(n,step) else
+				vehicleImpact(n,sweeps)
+				if not n.flight and npcs[n.model] then if n.police then policeStep(n,step) else civilianStep(n,step) end end
+			end
+		end
+	end
+	for p,s in pairs(states) do if not s.closing then
+			if s.job then Jobs.step(p,s,clock()) end
+			if s.job or s.jobPoseCache or (s.jobPoseUntil or 0)>clock() then stage('Mission pose',function() Jobs.animate(p,s,clock()) end) end
+			if s.wanted>0 and clock()>=(s.nextTurretCheck or 0) then s.nextTurretCheck=clock()+.2; stage('Vehicle turret',function() vehicleWeapon(p,s,clock()) end) end
+			local perks=s.perks or C.Perks(s.d)
+			s.energy=math.min(100,s.energy+step*perks.regen*(clock()<(s.disruptedUntil or 0) and .25 or 1))
+			local _,h=rig(p); if h and h.Health<h.MaxHealth and clock()-(s.lastDamageAt or 0)>(s.wanted>0 and 10 or 6) then h.Health=math.min(h.MaxHealth,h.Health+step*(s.wanted>0 and 1 or 2.5)) end
+			if s.wanted==0 then s.aura=math.max(0,s.aura-step*C.AuraDecay) end
+		end end
+	if spawnTick>=1 then
+		spawnTick=0; carAttackTick=0; local positions={}
+		-- Civilians remain independent of profile load; police still require an authoritative profile.
+		for _,p in ipairs(Players:GetPlayers()) do local pos=posOf(p); if pos then positions[#positions+1]=pos end end
+		for p,s in pairs(states) do if not s.closing then stage('Police spawn',function() spawnPolice(p,s) end) end end
+		stage('Civilian spawn',function() spawnCivilians(positions) end)
+		stage('Police cars',function() updatePoliceCars(true) end)
+		local n=0; for _,npc in pairs(npcs) do if not npc.police then n=n+1 end end
+		remotes:SetAttribute('CivilianCount',n)
+	elseif carAttackTick>=.2 then
+		carAttackTick=0
+		stage('Police car attacks',function() updatePoliceCars(false) end)
+	end
+	if slowTick>=1 then
+		slowTick=0; local now=clock()
+		for p,s in pairs(states) do if not s.closing then
+				local char,h,r=rig(p)
+				if h then
+					if s.slowUntil and s.slowUntil>0 and now>=s.slowUntil then h.WalkSpeed=s.baseWalkSpeed or 16; s.slowUntil=0 end
+					trackCars(p,s,now)
+					Bounty.updatePosition(p,s,now)
+					local recent=s.lastAuraGain and now-s.lastAuraGain<=5
+					local desired=wantedFromAura(recent and math.max(s.aura,s.lastAuraPeak or 0) or s.aura)
+					if s.wanted>0 then
+						if now>=s.pursuitEnd then endPursuit(p,s,true) else s.wanted=math.max(s.wanted,desired) end
+					elseif desired>0 and recent and now>=(s.spawnProtect or 0) and (s.captureUntil or 0)<=now then startPursuit(p,s,desired) end
+				end
+				send(p,s); setLeader(p,s)
+				if s.persist and not s.saving and now-s.lastSave>=60 then s.lastSave=now; task.spawn(save,p,s,false) end
+			end end
+		for m,d in pairs(drops) do if now-d.created>75 then drops[m]=nil; m:Destroy() end end
+		for k,untilTime in pairs(Bounty.pairCooldown) do if now>=untilTime then Bounty.pairCooldown[k]=nil end end
+		for id,b in pairs(Bounty.hunterBudget) do if now>=b.reset then Bounty.hunterBudget[id]=nil end end
+	end
+end)
+remotes:SetAttribute('ServerReady',true)
+print('[Mogg 1.8] Gameplay server ready. Studio saves disabled; live profiles use session leases.')
