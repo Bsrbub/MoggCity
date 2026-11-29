@@ -1176,6 +1176,9 @@ UIS.InputBegan:Connect(function(input,processed)
 	if UIS:GetFocusedTextBox() or os.clock()<captureUntil then return end
 	if jobUI.circuitOpen then return end
 	if jobUI.activityOpen then
+		if not inCar() and not processed then
+			if input.KeyCode==Enum.KeyCode.X then cast('Dodge'); return elseif input.KeyCode==Enum.KeyCode.V then cast('Shield'); return end
+		end
 		for i,k in ipairs({Enum.KeyCode.One,Enum.KeyCode.Two,Enum.KeyCode.Three}) do if input.KeyCode==k then jobUI.chooseActivity(i); return end end
 		return
 	end
