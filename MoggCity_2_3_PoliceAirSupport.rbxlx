@@ -7371,93 +7371,28 @@ local function makePlot(district, name, purpose, tier, minX, maxX, minZ, maxZ, f
 	model:SetAttribute("MaxZ", maxZ)
 	model.Parent = group
 
-	local color = plotColors[district] or C.White
-	local major = tier ~= "Standard"
-	local edgeY, edgeHeight = 0.2, 0.2
-	local edgeThickness = major and 0.8 or 0.55
+	-- Plot models are metadata for building generation, lighting and roads.
+	-- Do not create planning outlines, stakes or proposed entrances in play.
+	-- Keep only short-range labels for actual gameplay destinations.
+	local important={
+		['Auto Workshop']='AUTO SHOP',['Underground Fight Club']='FIGHT CLUB',
+		['MOGG Tower']='MOGG TOWER',['Old Bank']='AURA BANK',['Mega Mall']='MOGG MEGA MALL',
+		['Jawline Clinic']='JAWLINE CLINIC',['Iron Temple Gym']='IRON TEMPLE GYM',
+		['Waterfront Hotel']='WATERFRONT HOTEL',['Marina Services']='MARINA SERVICES',
+	}
+	local title=important[name]
+	if not title then return end
+	local lx,lz=x,z
+	if front=='N' then lz=minZ elseif front=='S' then lz=maxZ elseif front=='W' then lx=minX elseif front=='E' then lx=maxX end
+	local marker=makePart(model,'LandmarkLabelAnchor',Vector3.new(.1,.1,.1),CFrame.new(lx,7,lz),C.White,Enum.Material.SmoothPlastic)
+	marker.Transparency=1; marker.CanCollide=false; marker.CanTouch=false; marker.CanQuery=false; marker.CastShadow=false
+	local billboard=Instance.new('BillboardGui')
+	billboard.Name='LandmarkLabel'; billboard.Adornee=marker
+	billboard.Size=UDim2.fromOffset(180,28); billboard.MaxDistance=95; billboard.AlwaysOnTop=false; billboard.LightInfluence=0; billboard.Parent=marker
+	local label=Instance.new('TextLabel')
+	label.Size=UDim2.fromScale(1,1); label.BackgroundTransparency=1; label.Text=title
+	label.TextColor3=Color3.fromRGB(245,242,230); label.TextStrokeTransparency=.25; label.TextSize=15; label.Font=Enum.Font.GothamBold; label.Parent=billboard
 
-	local function makeEdge(edgeName, size, cf, edgeColor)
-		local edge = makePart(model, edgeName, size, cf, edgeColor or color, Enum.Material.Metal)
-		edge.Transparency = 0.05
-		edge.CanCollide = false
-		edge.CastShadow = false
-		return edge
-	end
-
-	-- thin perimeter strips mark the footprint only
-	makeEdge("NorthEdge", Vector3.new(width, edgeHeight, edgeThickness), CFrame.new(x, edgeY, minZ))
-	makeEdge("SouthEdge", Vector3.new(width, edgeHeight, edgeThickness), CFrame.new(x, edgeY, maxZ))
-	makeEdge("WestEdge", Vector3.new(edgeThickness, edgeHeight, depth), CFrame.new(minX, edgeY, z))
-	makeEdge("EastEdge", Vector3.new(edgeThickness, edgeHeight, depth), CFrame.new(maxX, edgeY, z))
-
-	-- white marker on the front edge = where the entrance will be
-	local markerY = edgeY + 0.08
-	if front == "N" then
-		makeEdge("FrontMarker", Vector3.new(10, 0.2, 1.6), CFrame.new(x, markerY, minZ), C.White)
-	elseif front == "S" then
-		makeEdge("FrontMarker", Vector3.new(10, 0.2, 1.6), CFrame.new(x, markerY, maxZ), C.White)
-	elseif front == "W" then
-		makeEdge("FrontMarker", Vector3.new(1.6, 0.2, 10), CFrame.new(minX, markerY, z), C.White)
-	elseif front == "E" then
-		makeEdge("FrontMarker", Vector3.new(1.6, 0.2, 10), CFrame.new(maxX, markerY, z), C.White)
-	end
-
-	-- corner stakes for landmarks and reserved sites
-	if major then
-		for _, cx in ipairs({minX, maxX}) do
-			for _, cz in ipairs({minZ, maxZ}) do
-				local stake = makePart(model, "CornerStake", Vector3.new(0.8, 1.6, 0.8),
-					CFrame.new(cx, 0.8, cz), color, Enum.Material.Metal)
-				stake.CanCollide = false
-				stake.CastShadow = false
-			end
-		end
-	end
-
-	-- label: fixed-pixel BillboardGui, readable from any angle
-	local postZ = minZ + math.min(2, depth / 2)
-	local signPost = makePart(model, "LabelPost", Vector3.new(0.55, 4.2, 0.55),
-		CFrame.new(x, 2.1, postZ), Color3.fromRGB(35, 38, 44), Enum.Material.Metal)
-	signPost.CanCollide = false
-	signPost.CastShadow = false
-
-	local billboard = Instance.new("BillboardGui")
-	billboard.Name = "ReadablePlotLabel"
-	billboard.Adornee = signPost
-	billboard.Size = major and UDim2.fromOffset(280, 66) or UDim2.fromOffset(210, 50)
-	billboard.StudsOffset = Vector3.new(0, 2.5, 0)
-	billboard.AlwaysOnTop = major
-	billboard.MaxDistance = major and 450 or 200
-	billboard.LightInfluence = 0
-	billboard.Parent = signPost
-
-	local background = Instance.new("Frame")
-	background.Size = UDim2.fromScale(1, 1)
-	background.BackgroundColor3 = Color3.fromRGB(25, 28, 34)
-	background.BackgroundTransparency = 0.08
-	background.BorderSizePixel = 0
-	background.Parent = billboard
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 6)
-	corner.Parent = background
-
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = color
-	stroke.Thickness = 2
-	stroke.Parent = background
-
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.new(1, -12, 1, -8)
-	label.Position = UDim2.fromOffset(6, 4)
-	label.BackgroundTransparency = 1
-	label.Text = name:upper() .. "\n" .. purpose:upper()
-	label.TextColor3 = Color3.fromRGB(245, 242, 230)
-	label.TextScaled = false
-	label.TextSize = major and 17 or 14
-	label.TextWrapped = true
-	label.Font = Enum.Font.GothamBold
-	label.Parent = background
 end
 
 local PLOTS = {
@@ -7538,7 +7473,7 @@ print("======================================")
 print("Original city preserved.")
 print("Expanded land: 760 x 620 studs.")
 print("Road network rebuilt: arcs, clean junctions, trimmed markings.")
-print(#PLOTS .. " building footprints planned (no buildings placed yet).")
+print(#PLOTS .. " invisible building plot records ready.")
 print("Waterfront, harbor pier and promenade created.")
 print("Six district entry signs created.")
 print("Traffic routes and buildings are the next build phase.")
@@ -14805,6 +14740,23 @@ do
 			round=j.round or 0,rounds=cp.rounds,hits=j.hits or 0,escaped=j.escaped==true,alarmed=j.alarmed==true,
 			timingServer=j.timingAt and W:GetServerTimeNow()+j.timingAt-now or nil}
 	end
+	-- Travel budgets account for detours, traffic and ordinary starter speed.
+	-- Only sport and explicitly time-sensitive deliveries keep tight timings.
+	function Jobs.travelBudget(id,cp,from)
+		local d=flat(cp.position-from).Magnitude
+		if cp.mode=='run' then return math.max(12,math.ceil(d/12)+13) end
+		if id=='Race' and cp.mode=='race' then return math.max(45,math.ceil(d/15)+35) end
+		if cp.mode=='guard' then return 75 end
+		if cp.mode=='escape' or cp.requiresEscape then return math.max(85,math.ceil(d/8)+45) end
+		if cp.roomOffset and cp.mode~='leave' then return math.max(40,math.ceil(d/8)+28) end
+		local speed,margin,factor
+		if cp.mode=='carStop' then
+			speed=18; margin=30; factor=1.5
+			if id=='Taxi' or id=='Delivery' or id=='Courier' then speed=23; margin=22; factor=1.4 end
+		elseif id=='Delivery' or id=='Courier' then speed=12; margin=20; factor=1.35
+		else speed=11; margin=35; factor=1.5 end
+		return math.max(margin+8,math.ceil(d*factor/speed)+margin)
+	end
 	function Jobs.start(p,s,id)
 		local def=C.Jobs[id]; if not def then return end
 		if s.job then message(p,'Finish or cancel your active job first.'); return end
@@ -15000,10 +14952,19 @@ do
 			end
 			distance=totalDistance
 		end
-		if id~='Race' and not def.crime then limit=math.max(65,math.ceil(distance/((id=='Fitness' or id=='Strength') and 13 or 29))+#points*13+22)
-		elseif def.crime then limit=math.max(100,math.ceil(distance/25)+#points*13+35) end
+		-- Give the entire mission at least the sum of its travel windows and
+		-- separate activity allowances, so the global timer cannot cut a leg short.
+		if id~='Race' then
+			local total=0; local previous=startPosition
+			for _,cp in ipairs(points) do
+				local allowance=cp.mode=='guard' and 60 or cp.mode=='lock' and 100 or cp.activity and 45 or cp.mode=='challenge' and 35 or cp.hold+8
+				total+=Jobs.travelBudget(id,cp,previous)+allowance
+				previous=cp.position
+			end
+			limit=math.max(def.crime and 220 or 120, total+25)
+		else limit=math.max(limit,Jobs.travelBudget(id,points[1],startPosition)+30) end
 		s.job={id=id,points=points,index=1,started=now,deadline=now+limit,stat=stat,distance=distance,
-			lastPos=startPosition,lastSample=now,stageAt=now,holdProgress=0,modelRivals=modelRivals,course=coursePositions,hits=0,round=0,comfort=100,guardKills=0,travelDeadline=now+math.max(12,math.ceil(flat(points[1].position-startPosition).Magnitude/((id=='Fitness' or id=='Strength') and 12 or 22))+13)}
+			lastPos=startPosition,lastSample=now,stageAt=now,holdProgress=0,modelRivals=modelRivals,course=coursePositions,hits=0,round=0,comfort=100,guardKills=0,travelDeadline=now+Jobs.travelBudget(id,points[1],startPosition)}
 		message(p,def.name..' STARTED - follow the gold marker.'); send(p,s)
 	end
 	function Jobs.timing(p,s,id)
@@ -15219,7 +15180,7 @@ do
 			local q=cp.siteRoom.cf:PointToObjectSpace(r.Position)
 			if math.abs(q.X)>cp.siteRoom.w/2-1 or math.abs(q.Z)>cp.siteRoom.d/2-1 then return end
 			if not Jobs.openRoom(p,s,j,cp,r,h,now) then return end
-		elseif cp.mode=='leave' then Jobs.leaveRoom(p,s,true); j.escaped=s.wanted==0 and not s.raidPoliceAt; j.deadline=now+math.max((s.wanted>0 or s.raidPoliceAt) and 270 or 85,math.ceil(j.distance/28)+50)+(s.raidPoliceAt and math.max(0,s.raidPoliceAt-now) or 0); if s.bounty then s.bounty.expires=j.deadline end end
+		elseif cp.mode=='leave' then Jobs.leaveRoom(p,s,true); j.escaped=s.wanted==0 and not s.raidPoliceAt; j.deadline=now+math.max((s.wanted>0 or s.raidPoliceAt) and 270 or 85,Jobs.travelBudget(j.id,j.points[#j.points],r.Position)+30)+(s.raidPoliceAt and math.max(0,s.raidPoliceAt-now) or 0); if s.bounty then s.bounty.expires=j.deadline end end
 		j.holdProgress=j.holdProgress+math.min(dt,.25)
 		if j.holdProgress<cp.hold then return end
 		if j.id=='Race' and j.index==1 then
@@ -15243,7 +15204,7 @@ do
 			message(p,'LOOT RECOVERED - reach the exit.')
 		end
 		Jobs.release(p,s); j.paused=false
-		j.index=j.index+1; j.arrived=false; j.stageAt=now; local nextCp=j.points[j.index]; j.travelDeadline=nextCp and now+math.max(12,math.ceil(flat(nextCp.position-j.lastPos).Magnitude/((j.id=='Fitness' or j.id=='Strength') and 12 or 22))+13) or nil; j.holdProgress=0; j.round=0; j.stageHits=0; j.timingAt=nil; j.nextTiming=nil; j.lock=nil; j.nextLock=nil; j.poseActive=false; j.activity=nil
+		j.index=j.index+1; j.arrived=false; j.stageAt=now; local nextCp=j.points[j.index]; j.travelDeadline=nextCp and now+Jobs.travelBudget(j.id,nextCp,j.lastPos) or nil; j.holdProgress=0; j.round=0; j.stageHits=0; j.timingAt=nil; j.nextTiming=nil; j.lock=nil; j.nextLock=nil; j.poseActive=false; j.activity=nil
 		if j.id=='Taxi' then message(p,j.index%2==0 and 'Passenger aboard. Drive to the drop-off.' or 'Passenger delivered. Pick up the next fare.') end
 		send(p,s)
 	end
