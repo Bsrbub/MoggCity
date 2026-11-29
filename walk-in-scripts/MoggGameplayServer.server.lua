@@ -1153,7 +1153,26 @@ do
 		productShelf(-w*.35,-d*.20)
 		-- Restricted rear area: clear center corridor and physical security desk.
 		local rear=-d/2+4
+		local panelWidth=(w-14)/2
+		for _,side in ipairs({-1,1}) do
+			local x=side*(7+panelWidth/2)
+			p('StaffPartition',Vector3.new(panelWidth,3.8,.45),x,1.9,-d*.08,dark,Enum.Material.Metal)
+			local g=p('StaffPartitionGlass',Vector3.new(panelWidth,3.4,.28),x,5.5,-d*.08,Color3.fromRGB(152,192,200),Enum.Material.Glass); g.Transparency=.6
+		end
+		local staffSign=p('StaffSign',Vector3.new(12,1,.2),0,8.3,-d*.08,dark,Enum.Material.Metal,false); surface(staffSign,'STAFF ONLY  /  SECURITY',accent)
+		for _,side in ipairs({-1,1}) do p('AisleEdge',Vector3.new(.18,.04,d-3),side*3,.08,0,accent,Enum.Material.Neon,false) end
 		local vault=p('RestrictedDisplay',Vector3.new(math.min(7,w*.3),2.8,1.6),0,1.4,rear-1.4,dark,Enum.Material.Metal)
+		if kind=='Bank' or kind=='Tower' then
+			local safe=p('AuraVault',Vector3.new(5.5,5.5,.65),0,3,-d/2+.85,Color3.fromRGB(112,122,134),Enum.Material.Metal)
+			local dial=p('VaultDial',Vector3.new(.4,2.1,2.1),0,3,-d/2+1.35,dark,Enum.Material.Metal,false); dial.Shape=Enum.PartType.Cylinder; dial.CFrame*=CFrame.Angles(0,math.pi/2,0)
+		elseif kind=='Clinic' then
+			for _,x in ipairs({-2,2}) do local tank=p('SpecimenCapsule',Vector3.new(2.1,3.4,2.1),x,4.6,rear-1.5,accent,Enum.Material.Glass,false); tank.Transparency=.32; p('SpecimenCore',Vector3.new(.85,1.5,.85),x,4.6,rear-1.5,cream,Enum.Material.Neon,false) end
+		elseif kind=='Marina' or kind=='Auto' then
+			for _,x in ipairs({-2,2}) do p('RecoveredCargo',Vector3.new(1.7,1.3,1.4),x,3.5,rear-1.5,accent,Enum.Material.Metal,false) end
+		else
+			local g=p('RareDisplayGlass',Vector3.new(math.min(7,w*.3),2.2,1.6),0,3.9,rear-1.4,Color3.fromRGB(157,195,205),Enum.Material.Glass,false); g.Transparency=.68
+			for _,x in ipairs({-1.6,0,1.6}) do p('RareArtifact',Vector3.new(.8,.95,.8),x,3.35,rear-1.4,accent,Enum.Material.Neon,false) end
+		end
 		local face=p('RestrictedPanel',Vector3.new(math.min(5,w*.25),1.2,.18),0,2.4,rear-.53,accent,Enum.Material.Neon,false); surface(face,'AUTHORIZED STAFF',dark)
 		for _,side in ipairs({-1,1}) do
 			local x=side*(w*.22)
@@ -1905,7 +1924,10 @@ do
 		if s.sceneFreeze then allowed=not (cp.mode=='escape' or cp.requiresEscape) or (not s.raidPoliceAt and j.escaped and s.wanted==0) end
 		if j.paused then allowed=false end
 		if cp.mode=='run' then allowed=allowed and flat(r.AssemblyLinearVelocity).Magnitude>=(cp.sprint and 10 or 7) and moved/dt>=4 end
-		if allowed then j.arrived=true; stageScene(p,s,j,cp,r,h,now,car) end
+		if allowed and cp.roomOffset and cp.mode~='leave' and cp.mode~='guard' and not s.sceneFreeze then
+		allowed=lineClear(r.Position,cp.position+Vector3.new(0,3,0),excludes(p,nil))
+	end
+	if allowed then j.arrived=true; stageScene(p,s,j,cp,r,h,now,car) end
 		j.poseActive=allowed and (cp.mode=='challenge' or cp.mode=='pose' or cp.mode=='lock' or cp.mode=='loot' or cp.activity~=nil)
 		if j.activity and not j.activity.done and W:GetServerTimeNow()>=j.activity.deadline then if s.raidRoom then j.activity=nil; j.deadline-=5; message(p,'Console timed out - try again.'); send(p,s) else Jobs.cancel(p,s,'Job failed: activity time expired.') end; return end
 		-- The timer continues even when a player walks away. No free rerolls.
@@ -2056,8 +2078,8 @@ local PoliceRoles={
 	Commander={name='GIGACHAD COMMANDER',hp=280,speed=21,range=49,stand=15,damage=24,windup=.95,interval=2.6,kind='commander',radius=11,scale=1.36,color=Color3.fromRGB(121,49,65)}
 }
 local mogCivilian -- forward declaration for prompt callback
-local function createNPC(at,route,owner,level,roleId)
-	local police=owner~=nil; local role=police and (PoliceRoles[roleId] or PoliceRoles.Recruiter) or nil
+local function createNPC(at,route,owner,level,roleId,guardMode)
+	local police=owner~=nil or guardMode==true; local role=police and (PoliceRoles[roleId] or PoliceRoles.Recruiter) or nil
 	local m=Instance.new('Model'); m.Name=role and role.name or 'Civilian'; m.ModelStreamingMode=Enum.ModelStreamingMode.Atomic
 	local scale=role and role.scale or rng:NextNumber(.87,1.06)
 	local skin=skins[rng:NextInteger(1,#skins)]; local shirt=role and role.color or shirts[rng:NextInteger(1,#shirts)]
@@ -2725,20 +2747,51 @@ end
 function Jobs.clearRoomNPCs(p,room)
 	for _,n in pairs(npcs) do if n.owner==p and (n.security or n.roomPolice) and n.room==room then destroyNPC(n) end end
 end
-function Jobs.spawnRoomGuards(p,s,j,room)
-	local heat=C.Jobs[j.id].heat
-	local count=heat>=50 and 4 or heat>=30 and 3 or 2
-	local power=Bounty.power(s)
-	for i=1,count do
-		local side=i%2==0 and 1 or -1; local z=i<=2 and 0 or -room.d*.25
-		local pos=room.cf:PointToWorldSpace(Vector3.new(side*room.w*.19,0,z))
-		local n=createNPC(pos,nil,p,1,'Recruiter')
-		n.security=true; n.room=room; n.hp=math.floor(105+heat*.95+power*12); n.maxHp=n.hp
-		n.model.Name='SECURITY'; n.model:SetAttribute('Health',n.hp); n.model:SetAttribute('MaxHealth',n.hp); n.model:SetAttribute('RaidSecurity',true); n.label.Text='SECURITY '..n.hp
-		n.patrol={Vector3.new(side*room.w*.19,0,z),Vector3.new(side*room.w*.16,0,-room.d*.26),Vector3.new(side*room.w*.10,0,-room.d*.26),Vector3.new(side*room.w*.10,0,room.d*.12)}; n.patrolIndex=2
-		if n.pieces and n.pieces.Torso then n.pieces.Torso.p.Color=Color3.fromRGB(39,44,55) end
+do
+	local function makeGuard(room,i,owner)
+		local side=i%2==0 and 1 or -1; local z=i<=2 and -room.d*.15 or -room.d*.28
+		local x=side*math.min(5,room.w*.16)
+		local pos=room.cf:PointToWorldSpace(Vector3.new(x,0,z))
+		local n=createNPC(pos,nil,owner,1,'Recruiter',true)
+		n.security=true; n.room=room; n.model.Name='SECURITY'; n.model:SetAttribute('RaidSecurity',true)
+		n.label.Text='SECURITY'; n.patrol={Vector3.new(x,0,z),Vector3.new(x,0,-room.d*.27),Vector3.new(side*2,0,-room.d*.27),Vector3.new(side*2,0,room.d*.13),Vector3.new(x,0,room.d*.13)}; n.patrolIndex=2
+		for _,name in ipairs({'Torso','ArmL','ArmR','Hair'}) do if n.pieces[name] then n.pieces[name].p.Color=Color3.fromRGB(39,44,55) end end
+		return n
 	end
-	j.securityAlive=count
+	function Jobs.spawnRoomGuards(p,s,j,room)
+		local heat=C.Jobs[j.id].heat; local count=heat>=50 and 4 or heat>=30 and 3 or 2
+		local power=Bounty.power(s); local guards={}
+		for _,n in pairs(npcs) do if n.room==room and n.security and not n.owner then guards[#guards+1]=n end end
+		for i=1,count do
+			local n=guards[i] or makeGuard(room,i,p); n.owner=p; n.callAt=nil; n.attacked=nil
+			n.hp=math.floor(105+heat*.95+power*12); n.maxHp=n.hp
+			n.model:SetAttribute('MoggPoliceTarget',p.UserId); n.model:SetAttribute('Health',n.hp); n.model:SetAttribute('MaxHealth',n.hp); n.label.Text='SECURITY '..n.hp
+		end
+		j.securityAlive=count
+	end
+	function Jobs.idleSecurity(dt)
+		local positions={}
+		for _,p in ipairs(Players:GetPlayers()) do local pos=posOf(p); if pos then positions[#positions+1]=pos end end
+		for _,shop in ipairs(shops) do
+			local room=shop.room
+			if room and not room.active then
+				local near=false
+				for _,pos in ipairs(positions) do if (pos-room.center).Magnitude<65 then near=true; break end end
+				if near then
+					local guard=nil
+					for _,n in pairs(npcs) do if n.security and n.room==room and not n.owner then guard=n; break end end
+					if not guard then guard=makeGuard(room,1,nil) end
+					local target=room.cf:PointToWorldSpace(guard.patrol[guard.patrolIndex]); local move=flat(target-guard.pos)
+					if move.Magnitude<.8 then guard.patrolIndex=guard.patrolIndex%#guard.patrol+1
+					else
+						local dir=move.Unit; local nextPos=guard.pos+dir*math.min(move.Magnitude,dt*3.5)
+						if lineClear(guard.pos+Vector3.new(0,2,0),nextPos+Vector3.new(0,2,0),{actors}) then guard.pos=nextPos; guard.dir=dir; pose(guard,clock()*6)
+						else guard.patrolIndex=guard.patrolIndex%#guard.patrol+1 end
+					end
+				end
+			end
+		end
+	end
 end
 function Jobs.securityStep(p,s,now,dt)
 	local j=s.job; local room=s.raidRoom
@@ -3023,7 +3076,7 @@ Run.Heartbeat:Connect(function(dt)
 			local _,h=rig(p); if h and h.Health<h.MaxHealth and clock()-(s.lastDamageAt or 0)>(s.wanted>0 and 10 or 6) then h.Health=math.min(h.MaxHealth,h.Health+step*(s.wanted>0 and 1 or 2.5)) end
 			if s.wanted==0 then s.aura=math.max(0,s.aura-step*C.AuraDecay) end
 		end end
-	if carAttackTick>=.2 then stage('Shop doors',Jobs.updateDoors) end
+	if carAttackTick>=.2 then stage('Shop doors',Jobs.updateDoors); stage('Public security patrol',function() Jobs.idleSecurity(.2) end) end
 	if spawnTick>=1 then
 		spawnTick=0; carAttackTick=0; local positions={}
 		-- Civilians remain independent of profile load; police still require an authoritative profile.
