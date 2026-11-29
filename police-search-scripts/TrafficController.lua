@@ -1048,7 +1048,12 @@ policeBridge.Event:Connect(function(action,p,levelOrModel)
 	if total>=8 or own>=targetCount then return end
 	local r=p.Character and p.Character:FindFirstChild("HumanoidRootPart") if not r then return end
 	local station=policeIntel(p,"Station")
+	local intel=policeIntel(p,"Position")
+	if typeof(intel)~="Vector3" then return end
 	local target=typeof(station)=="Vector3" and flat(station) or Vector3.zero
+	-- District cruisers answer far-away calls and replace missing search cars
+	-- around the last report, not around the actual hidden player.
+	if (target-flat(intel)).Magnitude>110 or own>0 or policeIntel(p,"Phase")=="search" then target=flat(intel) end
 	-- Reserve a slot at the existing total budget, only by recycling a distant
 	-- unoccupied civilian NPC (never a parked, police, or owned garage car).
 	local recycleIndex
@@ -1075,8 +1080,8 @@ policeBridge.Event:Connect(function(action,p,levelOrModel)
   if len>=startMargin+endMargin+2 then
    local pos=a+e.d*random:NextNumber(startMargin,len-endMargin)
    local delta=pos-target; local d=delta.Magnitude
-   if d>=35 and d<=(driving and 125 or 105) and clearSpawn(pos) then
-    candidates[#candidates+1]={e=e,pos=pos,score=math.abs(d-40)}
+   if d>=45 and d<=135 and (pos-flat(r.Position)).Magnitude>=40 and clearSpawn(pos) then
+    candidates[#candidates+1]={e=e,pos=pos,score=math.abs(d-75)}
    end
   end
  end
@@ -1089,7 +1094,7 @@ policeBridge.Event:Connect(function(action,p,levelOrModel)
 		if len>=startMargin+endMargin+2 then
 			local pos=candidate.pos
 			local d=(pos-target).Magnitude
-			if d>=35 and d<=(driving and 125 or 105) and clearSpawn(pos) then
+			if d>=45 and d<=135 and (pos-flat(r.Position)).Magnitude>=40 and clearSpawn(pos) then
 				local variant=level>=4 and random:NextInteger(1,3) or level>=2 and random:NextInteger(1,2) or 1
 				local t=types[variant==1 and 1 or variant==2 and 2 or 3]
 				local unitName=variant==1 and "PATROL" or variant==2 and "INTERCEPTOR" or "ARMORED"
@@ -1148,8 +1153,9 @@ RunService.Heartbeat:Connect(function(dt)
 				local level=c.model:GetAttribute("MoggPoliceLevel") or 1
 				c.chasePos=flat(intel)
 				if phase=="search" and not sight then
-					local angle=(math.floor(now/9)+(c.born or 0))*2.4
-					c.chasePos=c.chasePos+Vector3.new(math.cos(angle)*45,0,math.sin(angle)*45)
+					local angle=(math.floor(now/16)+(c.born or 0))*2.4
+					local radius=65+level*10
+					c.chasePos=c.chasePos+Vector3.new(math.cos(angle)*radius,0,math.sin(angle)*radius)
 				end
 				c.cruise=(phase=="search" and 30 or driving and (58+level*2.4) or (42+level*2))*(c.model:GetAttribute("MoggPoliceSpeedFactor") or 1)
                 c.intercepting=not not (driving and sight)
