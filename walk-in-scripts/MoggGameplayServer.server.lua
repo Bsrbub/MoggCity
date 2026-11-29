@@ -307,7 +307,7 @@ function Bounty.updatePosition(p,s,now)
 	local b=s.bounty; if not b then return end
 	if now>=b.expires then s.bounty=nil; return end
 	if now<(b.nextPing or 0) then return end
-	local pos=s.raidRoom and s.raidRoom.outside or posOf(p)
+	local pos=posOf(p)
 	if pos then
 		local cell=100
 		b.position=Vector3.new(math.floor(pos.X/cell)*cell+cell/2,0,math.floor(pos.Z/cell)*cell+cell/2)
@@ -967,7 +967,10 @@ end
 local spawnPart
 local function isSafe(pos)
 	if not pos then return true end
-	for _,shop in ipairs(shops) do if (pos-shop.position).Magnitude<=12 then return true end end
+	for _,shop in ipairs(shops) do
+		if (pos-shop.position).Magnitude<=12 then return true end
+		if shop.room and not shop.room.active then local q=shop.room.cf:PointToObjectSpace(pos); if math.abs(q.X)<shop.room.w/2 and math.abs(q.Z)<shop.room.d/2 and q.Y>=0 and q.Y<10 then return true end end
+	end
 	-- Actual original spawn location, not the whole central city.
 	if not spawnPart or not spawnPart.Parent then spawnPart=W:FindFirstChild('MoggCitySpawn',true) end
 	if spawnPart and spawnPart:IsA('BasePart') and (pos-spawnPart.Position).Magnitude<=16 then return true end
@@ -1181,14 +1184,16 @@ do
 		local expandedMap={['Jawline Clinic']='Clinic',['Iron Temple Gym']='Gym',['Mega Mall']='Mall',['Auto Workshop']='Auto',['Underground Fight Club']='Fight',['Old Bank']='Bank',['Fashion District']='Barber',['Office Block A']='Insurance',['MOGG Tower']='Tower',['Waterfront Hotel']='Hotel',['Marina Services']='Marina'}
 		for _,building in ipairs(core:GetChildren()) do
 			local kind=coreMap[building.Name]; local body=building:FindFirstChild('MainBuilding')
-			if kind and body then interior(kind,building,body,Vector3.new(0,0,body.Position.Z>0 and -1 or 1)) end
+			if kind and body then local ok,err=pcall(interior,kind,building,body,Vector3.new(0,0,body.Position.Z>0 and -1 or 1)); if not ok then warn('[Mogg 2.1] Core interior:',building.Name,err) end end
 		end
 		local buildings=city and city:FindFirstChild('GeneratedBuildings')
 		if buildings then for _,building in ipairs(buildings:GetChildren()) do
-			local name=building.Name:gsub('_Building$',''); local kind=expandedMap[name]; local body=building:FindFirstChild('BuildingBody')
+			local name=building.Name:gsub('_Building$',''):gsub('^[^_]+_',''):lower():gsub('[^%w]',''); local kind=nil
+			for label,k in pairs(expandedMap) do if label:lower():gsub('[^%w]','')==name then kind=k; break end end
+			local body=building:FindFirstChild('BuildingBody')
 			if kind and body then
 				local forward=({N=Vector3.new(0,0,-1),S=Vector3.new(0,0,1),E=Vector3.new(1,0,0),W=Vector3.new(-1,0,0)})[building:GetAttribute('Front')] or Vector3.new(0,0,-1)
-				interior(kind,building,body,forward)
+				local ok,err=pcall(interior,kind,building,body,forward); if not ok then warn('[Mogg 2.1] Expanded interior:',building.Name,err) end
 			end
 		end end
 		print('[Mogg 2.1] Public walk-in shops:',#shops)
@@ -1826,7 +1831,7 @@ do
 			cp.fixed=cp.fixed or cp.position
 		end
 		local at=cp.fixed+Vector3.new(0,height,0)
-		if (at-r.Position).Magnitude<=cp.radius+9 then
+		if (at-r.Position).Magnitude<=cp.radius+9 and (not cp.roomOffset or lineClear(r.Position,at,excludes(p,nil))) then
 			s.sceneFreeze={root=r,h=h,anchored=r.Anchored,auto=h.AutoRotate}
 			r.CFrame=CFrame.lookAt(at,at+face); r.AssemblyLinearVelocity=Vector3.zero; r.AssemblyAngularVelocity=Vector3.zero; r.Anchored=true; h.AutoRotate=false
 			j.lastPos=at; j.lastSample=now; j.sceneIndex=j.index
@@ -1841,6 +1846,7 @@ do
 		end
 		for _,point in ipairs(j.points) do if point.roomOffset then
 			point.position=point.mode=='leave' and room.outside or world(point.roomOffset)
+			if point.mode~='leave' then point.radius=math.min(point.radius,5) end
 			point.roomFace=room.face
 		end end
 		j.lastPos=r.Position; j.lastSample=now; j.securityAlive=0; s.spawnProtect=0
@@ -1934,7 +1940,10 @@ do
 				return
 			end
 		end
-		if cp.mode=='enter' then if not Jobs.openRoom(p,s,j,cp,r,h,now) then return end
+		if cp.mode=='enter' then
+			local q=cp.siteRoom.cf:PointToObjectSpace(r.Position)
+			if math.abs(q.X)>cp.siteRoom.w/2-1 or math.abs(q.Z)>cp.siteRoom.d/2-1 then return end
+			if not Jobs.openRoom(p,s,j,cp,r,h,now) then return end
 		elseif cp.mode=='leave' then Jobs.leaveRoom(p,s,true); j.escaped=s.wanted==0 and not s.raidPoliceAt; if s.wanted>0 then s.pursuitEnd=math.min(s.pursuitEnd,now+40) end; j.deadline=now+math.max(85,math.ceil(j.distance/28)+50)+(s.raidPoliceAt and math.max(0,s.raidPoliceAt-now) or 0); if s.bounty then s.bounty.expires=j.deadline end end
 		j.holdProgress=j.holdProgress+math.min(dt,.25)
 		if j.holdProgress<cp.hold then return end
@@ -2249,7 +2258,7 @@ local function playerDamage(attacker,victim,damage,knockDir,knock,slow)
 end
 local function hitPolice(p,s,n,damage,knockDir,knock,slow)
 	if not npcs[n.model] or not n.police or n.flight or n.owner~=p then return false end
-	if n.security then damage=math.min(48,damage*.78); n.attacked=true end
+	if n.security then damage=math.min(65,damage*.80); n.attacked=true end
 	local actual=math.min(n.hp,damage)
 	n.hp=math.max(0,n.hp-damage); n.model:SetAttribute('Health',math.ceil(n.hp)); n.label.Text=(n.role and n.role.name or 'RECRUITER')..' '..math.ceil(n.hp)
 	if p.Parent==Players then update:FireClient(p,'Hit',n.pos+Vector3.new(0,2.7*n.scale,0),actual,n.hp<=0) end
@@ -2724,7 +2733,7 @@ function Jobs.spawnRoomGuards(p,s,j,room)
 		local side=i%2==0 and 1 or -1; local z=i<=2 and 0 or -room.d*.25
 		local pos=room.cf:PointToWorldSpace(Vector3.new(side*room.w*.19,0,z))
 		local n=createNPC(pos,nil,p,1,'Recruiter')
-		n.security=true; n.room=room; n.hp=math.floor(125+heat*1.1+power*15); n.maxHp=n.hp
+		n.security=true; n.room=room; n.hp=math.floor(105+heat*.95+power*12); n.maxHp=n.hp
 		n.model.Name='SECURITY'; n.model:SetAttribute('Health',n.hp); n.model:SetAttribute('MaxHealth',n.hp); n.model:SetAttribute('RaidSecurity',true); n.label.Text='SECURITY '..n.hp
 		n.patrol={Vector3.new(side*room.w*.19,0,z),Vector3.new(side*room.w*.16,0,-room.d*.26),Vector3.new(side*room.w*.10,0,-room.d*.26),Vector3.new(side*room.w*.10,0,room.d*.12)}; n.patrolIndex=2
 		if n.pieces and n.pieces.Torso then n.pieces.Torso.p.Color=Color3.fromRGB(39,44,55) end
@@ -2750,9 +2759,9 @@ function Jobs.securityStep(p,s,now,dt)
 	for _,n in pairs(npcs) do if n.owner==p and n.room==room and (n.security or n.roomPolice) then
 		if n.security then alive+=1 end
 		local delta=flat(r.Position-n.pos); local d=delta.Magnitude
-		local inside=room.cf:PointToObjectSpace(r.Position); local restricted=math.abs(inside.X)<room.w/2 and inside.Z<0 and inside.Z>-room.d/2
+		local inside=room.cf:PointToObjectSpace(r.Position); local restricted=math.abs(inside.X)<room.w/2 and inside.Z<0 and inside.Z>-room.d/2 and inside.Y<10
 		local sees=d<22 and (d<7 or unit(delta):Dot(unit(flat(n.dir)))>-.35) and lineClear(n.pos+Vector3.new(0,3,0),r.Position,excludes(p,nil))
-		if n.security and not alerted and not n.callAt and ((restricted and sees) or n.attacked) then n.callAt=now+2.6; j.callRemaining=2.6; message(p,'SECURITY SPOTTED YOU - radio call in 2.6s!'); send(p,s) end
+		if n.security and not alerted and not n.callAt and ((restricted and sees) or n.attacked) then n.callAt=now+3.0; j.callRemaining=3.0; message(p,'SECURITY SPOTTED YOU - radio call in 3s!'); send(p,s) end
 		if n.callAt and not alerted then
 			remaining=math.min(remaining or math.huge,math.max(0,n.callAt-now))
 			n.label.Text='CALLING '..string.format('%.1fs',math.max(0,n.callAt-now))
@@ -3014,8 +3023,8 @@ Run.Heartbeat:Connect(function(dt)
 			local _,h=rig(p); if h and h.Health<h.MaxHealth and clock()-(s.lastDamageAt or 0)>(s.wanted>0 and 10 or 6) then h.Health=math.min(h.MaxHealth,h.Health+step*(s.wanted>0 and 1 or 2.5)) end
 			if s.wanted==0 then s.aura=math.max(0,s.aura-step*C.AuraDecay) end
 		end end
+	if carAttackTick>=.2 then stage('Shop doors',Jobs.updateDoors) end
 	if spawnTick>=1 then
-		stage('Shop doors',Jobs.updateDoors)
 		spawnTick=0; carAttackTick=0; local positions={}
 		-- Civilians remain independent of profile load; police still require an authoritative profile.
 		for _,p in ipairs(Players:GetPlayers()) do local pos=posOf(p); if pos then positions[#positions+1]=pos end end
@@ -3051,5 +3060,5 @@ Run.Heartbeat:Connect(function(dt)
 	end
 end)
 remotes:SetAttribute('ServerReady',true)
-RS:SetAttribute('MoggGameplayBoot','1.8.2: Server ready')
+RS:SetAttribute('MoggGameplayBoot','2.1: Server ready')
 print('[Mogg 2.1] Gameplay server ready. Studio saves disabled; live profiles use session leases.')
