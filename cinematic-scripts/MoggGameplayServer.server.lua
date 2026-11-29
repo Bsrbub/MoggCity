@@ -1192,7 +1192,7 @@ do
 		end
 	end
 	local function posePulse(s,kind,now,duration)
-		s.jobPoseKind=kind; s.jobPoseStart=now; s.jobPoseUntil=now+(duration or .65)
+		s.jobPoseKind=kind; s.jobPoseStart=now; s.jobPoseUntil=now+(duration or .78)
 	end
 	-- Each activity is server-generated, with revision tokens and a deadline.
 	local activityNames={parcel='PARCEL SORT',cargo='CARGO LOAD',strength='WEIGHT SET',pose='LIVE DIRECTOR',photo='PHOTO FRAME',inspect='VALET DIAGNOSTIC',taxi='PASSENGER SERVICE',pickup='COLLECT LOOT',handoff='HANDOFF',scan='ARTIFACT SCANNER',smash='AURA DISPLAY',memory='EMBLEM MEMORY',tune='AURA SYNCHRONIZER'}
@@ -1245,7 +1245,7 @@ do
 	local function makeActivity(j,cp)
 		local kind=cp.activity
 		local goal=kind=='strength' and 5 or kind=='pose' and 3 or kind=='cargo' and 6 or kind=='parcel' and 2 or kind=='photo' and 2 or kind=='inspect' and 2 or kind=='memory' and 4 or kind=='smash' and 3 or kind=='scan' and 3 or kind=='tune' and 3 or 1
-		local duration=kind=='strength' and 19 or kind=='photo' and 13 or kind=='pose' and 12 or kind=='cargo' and 24 or kind=='parcel' and 9 or kind=='inspect' and 9 or kind=='memory' and 12 or kind=='smash' and 12 or kind=='tune' and 12 or kind=='scan' and 10 or 7
+		local duration=kind=='strength' and 20 or kind=='photo' and 13 or kind=='pose' and 12 or kind=='cargo' and 24 or kind=='parcel' and 9 or kind=='inspect' and 9 or kind=='memory' and 12 or kind=='smash' and 12 or kind=='tune' and 12 or kind=='scan' and 10 or 7
 		local t=W:GetServerTimeNow()
 		local a={kind=kind,name=activityNames[kind],goal=goal,progress=0,misses=0,nonce=Http:GenerateGUID(false),rev=0,deadline=t+duration,pickup=j.index%2==1}
 		if kind=='cargo' then
@@ -1562,7 +1562,7 @@ do
 		-- A round is consumed by the first attempt, even if early. No repeated key spam.
 		local window=j.timingWindow or .48
 		local hit=now>=j.timingAt and now<=j.timingAt+window
-		j.round=(j.round or 0)+1; j.timingAt=nil; j.nextTiming=now+1.5; if hit then posePulse(s,'model',now) end
+		j.round=(j.round or 0)+1; j.timingAt=nil; j.nextTiming=now+1.5; if hit then posePulse(s,({'model','hero','flex'})[(j.round-1)%3+1],now,1.05) end
 		if hit then j.hits=(j.hits or 0)+1; j.stageHits=(j.stageHits or 0)+1; effect('JobPhoto',r.Position,r.Position,1,p.UserId) else effect('JobMiss',r.Position,r.Position,1,p.UserId) end
 		message(p,hit and 'PERFECT TIMING!' or 'MISSED TIMING'); send(p,s)
 	end
@@ -1629,17 +1629,21 @@ do
 		local rootPos=r.Position; local ground=floorAt(rootPos); local height=ground and math.clamp(rootPos.Y-ground,2,8) or 3
 		-- Face away from the destination facade, choose an unobstructed nearby foreground spot.
 		local face=unit(flat(r.CFrame.LookVector)); local best=nil
-		if cp.position.Z<-220 then face=Vector3.new(0,0,1)
-		elseif cp.position.Z>100 then face=Vector3.new(0,0,1)
+		local closest,dist=nil,30
+		for kind,xy in pairs(landmarkSites) do local d=(flat(cp.position)-Vector3.new(xy[1],0,xy[2])).Magnitude; if d<dist then closest,dist=kind,d end end
+		if closest=='Tower' or closest=='Hotel' or closest=='Marina' or closest=='Clinic' or closest=='Gym' then face=Vector3.new(0,0,1)
+		elseif closest=='Mall' then face=Vector3.new(0,0,-1)
 		elseif cp.position.X>200 then face=Vector3.new(-1,0,0)
-		elseif cp.position.X< -200 then face=Vector3.new(1,0,0) end
+		elseif cp.position.X< -200 then face=Vector3.new(1,0,0)
+		elseif math.abs(cp.position.Z)<65 then face=Vector3.new(0,0,cp.position.Z>0 and -1 or 1) end
 		for _,off in ipairs({face*3,face*5,Vector3.new(-face.Z,0,face.X)*3,Vector3.zero}) do
 			local q=cp.position+off; local y=floorAt(q)
 			if y then local dest=Vector3.new(q.X,y+height,q.Z)
 				if stationClear(Vector3.new(q.X,y,q.Z)) and (dest-rootPos).Magnitude<18 and lineClear(rootPos,dest,excludes(p,nil)) and lineClear(dest,dest+face*13,excludes(p,nil)) then best=dest; break end
 			end
 		end
-		if best then r.CFrame=CFrame.lookAt(best,best+face); r.AssemblyLinearVelocity=Vector3.zero; r.AssemblyAngularVelocity=Vector3.zero; j.lastPos=best; j.lastSample=now end
+		if not best then best=rootPos end
+		if lineClear(best,best+face*8,excludes(p,nil)) then r.CFrame=CFrame.lookAt(best,best+face); r.AssemblyLinearVelocity=Vector3.zero; r.AssemblyAngularVelocity=Vector3.zero; j.lastPos=best; j.lastSample=now end
 	end
 	function Jobs.step(p,s,now)
 		local j=s.job; if not j then return end
@@ -1676,7 +1680,11 @@ do
 			if allowed and (cp.mode=='pose' or cp.mode=='loot') then allowed=h.MoveDirection.Magnitude<.1 and moved/dt<4 end
 		end
 		if cp.mode=='escape' then allowed=allowed and j.escaped==true and s.wanted==0 end
-		if cp.mode=='guard' then allowed=(j.guardKills or 0)>=(cp.kills or 2); if not allowed and s.wanted==0 and j.alarmed then Jobs.alarm(p,s,C.Jobs[j.id].heat) end end
+		if cp.mode=='guard' then
+			allowed=(j.guardKills or 0)>=(cp.kills or 2)
+			if not allowed and s.wanted==0 and j.alarmed then Jobs.alarm(p,s,C.Jobs[j.id].heat) end
+			if allowed and s.wanted>0 then s.pursuitEnd=math.min(s.pursuitEnd,now+18); message(p,'SECURITY DEFEATED - short extraction window!') end
+		end
 		if cp.mode=='challenge' or (cp.activity and cp.mode~='carStop') then allowed=allowed and h.MoveDirection.Magnitude<.15 and moved/dt<4 end
 		if cp.mode=='run' then allowed=allowed and flat(r.AssemblyLinearVelocity).Magnitude>=(cp.sprint and 10 or 7) and moved/dt>=4 end
 		j.poseActive=allowed and (cp.mode=='challenge' or cp.mode=='pose' or cp.mode=='lock' or cp.mode=='loot' or cp.activity~=nil)
@@ -1731,7 +1739,7 @@ do
 		if cp.sprint then j.activityHits=(j.activityHits or 0)+1; effect('JobFitness',pos,pos,1,p.UserId) end
 		effect(cp.mode=='pose' and (j.id=='Strength' and 'JobFitness' or 'JobPose') or cp.mode=='carStop' and 'JobCar' or cp.mode=='run' and 'JobFitness' or cp.mode=='loot' and 'JobLoot' or (j.id=='Delivery' or j.id=='Courier' or j.id=='Cargo') and 'JobDelivery' or 'JobCheckpoint',pos,pos,1,p.UserId)
 		if cp.loot then
-			local def=C.Jobs[j.id]; local quiet=def.heat<20 and (j.activityMisses or 0)==0
+			local def=C.Jobs[j.id]; local quiet=def.heat<20 and (j.activityMisses or 0)==0 and s.wanted==0
 			j.alarmed=not quiet; j.escaped=quiet; j.deadline=now+(quiet and 75 or 210)
 			if not quiet then Jobs.alarm(p,s,math.max(20,def.heat)); Bounty.begin(p,s,j,now); message(p,'LOOT UNSECURED! Security and bounty hunters alerted.')
 			else message(p,'CLEAN RECOVERY! Deliver the loot before the deadline.') end
