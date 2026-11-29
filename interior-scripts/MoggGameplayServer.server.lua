@@ -107,6 +107,7 @@ local function builtinConfig()
 		table.insert(C.JobOrder,id)
 	end
 	C.Jobs.BreakIn.raid='scan'; C.Jobs.BankHeist.raid='tune'; C.Jobs.AuraRush.raid='arena'; C.Jobs.TowerHeist.raid='circuit'
+C.Jobs.BreakIn.site='Clinic'; C.Jobs.BankHeist.site='Bank'; C.Jobs.AuraRush.site='Gym'; C.Jobs.TowerHeist.site='Tower'
 	C.Jobs.BreakIn.description='Match implant emblems and recover a specimen.'; C.Jobs.BankHeist.description='Synchronize the aura reserve and defeat the security squad.'; C.Jobs.AuraRush.description='Defeat the aura lab security squad and extract the prototype.'; C.Jobs.TowerHeist.description='Connect the aura circuit, defeat elite security and extract the prototype.'
 	C.UpgradeOrder={'Armor','Engine','Handling','Laser','Pulse'}
 
@@ -421,7 +422,7 @@ local function snapshot(p,s)
 	local status,psl,appeal=C.Stats(s.d)
 	local n=clock(); local cd={}
 	for id,untilTime in pairs(s.cooldowns) do if untilTime>n then cd[id]=untilTime-n end end
-	return {job=Jobs.snapshot(s,n),bounties=Bounty.list(p,n),bountySelf=Bounty.active(s,n) and s.bounty.reward or 0,disrupted=math.max(0,(s.disruptedUntil or 0)-n),raceBest=s.d.raceBest or 0,cooldowns=cd,counter=math.max(0,(s.counterUntil or 0)-n),cash=s.d.cash,bank=s.d.bank,owned=s.d.owned,equipped=s.d.equipped,insured=s.d.insured,cars=s.d.cars,tuning=s.d.tuning,wins=s.d.wins,
+	return {job=Jobs.snapshot(s,n),raidPoliceETA=s.raidPoliceAt and math.max(0,s.raidPoliceAt-n) or nil,bounties=Bounty.list(p,n),bountySelf=Bounty.active(s,n) and s.bounty.reward or 0,disrupted=math.max(0,(s.disruptedUntil or 0)-n),raceBest=s.d.raceBest or 0,cooldowns=cd,counter=math.max(0,(s.counterUntil or 0)-n),cash=s.d.cash,bank=s.d.bank,owned=s.d.owned,equipped=s.d.equipped,insured=s.d.insured,cars=s.d.cars,tuning=s.d.tuning,wins=s.d.wins,
 		status=status,psl=psl,appeal=appeal,level=C.Level(s.d,s.aura),aura=math.floor(s.aura+.5),energy=math.floor(s.energy+.5),
 		wanted=s.wanted or 0,pursuit=math.max(0,math.ceil((s.pursuitEnd or 0)-n)),protection=0,
 		mission=false,contract=0,capture=s.capture and (s.captureUntil or 0)>n and {cash=s.capture.cash,items=s.capture.items,remaining=math.max(0,s.captureUntil-n),id=s.capture.id} or nil,shield=math.max(0,(s.shieldUntil or 0)-n),buff=math.max(0,(s.buffUntil or 0)-n),saved=s.persist}
@@ -1113,7 +1114,7 @@ do
 	-- Restore movement independently of pose cleanup (appearance can refresh mid-task).
 	function Jobs.release(p,s)
 		local f=s.sceneFreeze; if not f then return end; s.sceneFreeze=nil
-		if f.car and f.car.Parent then f.car:SetAttribute('MoggMissionFreeze',nil) end
+		if f.car and f.car.Parent then f.car:SetAttribute('MoggMissionFreeze',nil); f.car:SetAttribute('MoggMissionStopPosition',nil) end
 		if f.root and f.root.Parent then f.root.Anchored=f.anchored end
 		if f.h and f.h.Parent then f.h.AutoRotate=f.auto end
 	end
@@ -1383,7 +1384,7 @@ do
 		local j=s.job; if not j then return nil end
 		local cp=j.points[j.index]; if not cp then return nil end
 		return {id=j.id,name=C.Jobs[j.id].name,objective=cp.mode=='guard' and ('SECURITY '..math.min(j.guardKills or 0,cp.kills)..'/'..cp.kills) or cp.name,position=cp.position,mode=cp.mode,
-			index=j.index,total=#j.points,radius=cp.radius,sprint=cp.sprint==true,requiresEscape=cp.requiresEscape==true,remaining=math.max(0,math.ceil(j.deadline-now)),
+			index=j.index,total=#j.points,travelRemaining=not j.arrived and j.travelDeadline and cp.mode~='race' and cp.mode~='guard' and cp.mode~='escape' and not cp.requiresEscape and math.max(0,math.ceil(j.travelDeadline-now)) or nil,radius=cp.radius,sprint=cp.sprint==true,requiresEscape=cp.requiresEscape==true,remaining=math.max(0,math.ceil(j.deadline-now)),
 			hold=cp.hold,holdProgress=math.min(cp.hold,j.holdProgress or 0),raceTime=j.raceStarted and now-j.raceStarted or nil,
 			rivalTime=j.rivalTime,course=j.id=='Race' and j.course or nil,
 			timing=j.timingAt and math.max(0,j.timingAt-now) or nil,window=cp.mode=='challenge' and (j.timingWindow or .48) or nil,
@@ -1497,7 +1498,7 @@ do
 			local at=def.site==kind and origin.position or landmark(kind)
 			if not at then return message(p,'Raid location unavailable.') end
 			distance+=(at-last).Magnitude; last=at
-			local entrance=checkpoint(at,'Enter '..C.ShopNames[kind],'enter',10,0); entrance.raidKind=kind; points[#points+1]=entrance
+			local entrance=checkpoint(at,'Enter '..C.ShopNames[kind],'enter',8,0); entrance.raidKind=kind; points[#points+1]=entrance
 			local function taskAt(offset,activity,name,mode)
 				local cp=checkpoint(at,name,mode or 'foot',7,0); cp.activity=activity; cp.roomOffset=offset; points[#points+1]=cp; return cp
 			end
@@ -1523,7 +1524,11 @@ do
 			if not handoff then return message(p,'No handoff location available.') end
 			distance+=(handoff.position-at).Magnitude; last=handoff.position
 			local exit=checkpoint(last,'Deliver recovered loot','escape',10,0); exit.activity='handoff'
-			if kind=='Auto' then exit.mode='carStop'; exit.radius=15; exit.requiresEscape=true; exit.name='Bring recovered mod chip in a vehicle' end
+			if kind=='Auto' then
+				local best,d=nil,math.huge
+				for _,xy in ipairs({{-122,-10},{-42,10},{42,-10},{125,10},{-190,-70},{190,-70},{-190,110},{190,110},{-300,0},{300,0},{-300,-225},{300,-225},{0,-225}}) do local q=street(xy[1],xy[2]); if q then local delta=(q-exit.position).Magnitude; if delta<d then best,d=q,delta end end end
+				if best then exit.position=best end; exit.mode='carStop'; exit.radius=15; exit.requiresEscape=true; exit.name='Bring recovered mod chip in a vehicle'
+			end
 			points[#points+1]=exit
 		end
 		if #points==0 then return end
@@ -1581,7 +1586,7 @@ do
 		if id~='Race' and not def.crime then limit=math.max(65,math.ceil(distance/((id=='Fitness' or id=='Strength') and 13 or 29))+#points*13+22)
 		elseif def.crime then limit=math.max(100,math.ceil(distance/25)+#points*13+35) end
 		s.job={id=id,points=points,index=1,started=now,deadline=now+limit,stat=stat,distance=distance,
-			lastPos=startPosition,lastSample=now,stageAt=now,holdProgress=0,modelRivals=modelRivals,course=coursePositions,hits=0,round=0,comfort=100,guardKills=0}
+			lastPos=startPosition,lastSample=now,stageAt=now,holdProgress=0,modelRivals=modelRivals,course=coursePositions,hits=0,round=0,comfort=100,guardKills=0,travelDeadline=now+math.max(12,math.ceil(flat(points[1].position-startPosition).Magnitude/((id=='Fitness' or id=='Strength') and 12 or 22))+13)}
 		message(p,def.name..' STARTED - follow the gold marker.'); send(p,s)
 	end
 	function Jobs.timing(p,s,id)
@@ -1665,7 +1670,7 @@ do
 		if cp.mode=='run' or cp.mode=='race' or cp.mode=='enter' or cp.mode=='leave' or cp.mode=='guard' then return end
 		if not cp.activity and cp.mode~='challenge' and cp.mode~='lock' and cp.hold<=0 then return end
 		if car then
-			car:SetAttribute('MoggMissionFreeze',true); s.sceneFreeze={car=car}; j.sceneIndex=j.index; return
+			car:SetAttribute('MoggMissionStopPosition',cp.position); car:SetAttribute('MoggMissionFreeze',true); s.sceneFreeze={car=car}; j.sceneIndex=j.index; return
 		end
 		local face=faceAt(cp); local height=math.max(3,h.HipHeight+r.Size.Y/2)
 		if not cp.fixed then
@@ -1676,7 +1681,7 @@ do
 			cp.fixed=cp.fixed or cp.position
 		end
 		local at=cp.fixed+Vector3.new(0,height,0)
-		if (at-r.Position).Magnitude<=cp.radius+9 and lineClear(r.Position,at,excludes(p,nil)) then
+		if (at-r.Position).Magnitude<=cp.radius+9 then
 			s.sceneFreeze={root=r,h=h,anchored=r.Anchored,auto=h.AutoRotate}
 			r.CFrame=CFrame.lookAt(at,at+face); r.AssemblyLinearVelocity=Vector3.zero; r.AssemblyAngularVelocity=Vector3.zero; r.Anchored=true; h.AutoRotate=false
 			j.lastPos=at; j.lastSample=now; j.sceneIndex=j.index
@@ -1705,6 +1710,11 @@ do
 		for _,x in ipairs({-12,0,12}) do
 			local light=part(model,'CeilingLight',Vector3.new(5,.25,3),CFrame.new(center+Vector3.new(x,12.3,0)),tint:Lerp(Color3.new(1,1,1),.6),Enum.Material.Neon)
 			local l=Instance.new('PointLight'); l.Range=36; l.Brightness=2.4; l.Color=light.Color; l.Parent=light
+		end
+		local nameplate=part(model,'BusinessSign',Vector3.new(12,1.5,.25),CFrame.new(center+Vector3.new(0,9,-20.3)),tint,Enum.Material.Neon); billboard(nameplate,C.ShopNames[room.kind]..' / RESTRICTED',Color3.new(1,1,1))
+		for _,x in ipairs({-17,17}) do
+			local rack=solid(room.kind=='Gym' and 'EquipmentRack' or room.kind=='Bank' and 'ReserveLocker' or room.kind=='Auto' and 'ModChipRack' or 'ArtifactCabinet',Vector3.new(4,4,5),Vector3.new(x,2,-16),Color3.fromRGB(40,48,57),Enum.Material.Metal)
+			for i=1,3 do part(model,'AuraArtifact',Vector3.new(.8,.8,.8),CFrame.new(rack.Position+Vector3.new((i-2)*1.1,2.5,0)),tint,Enum.Material.Neon) end
 		end
 		local exit=part(model,'EXIT',Vector3.new(7,8,.35),CFrame.new(center+Vector3.new(0,4,20.35)),tint,Enum.Material.Neon); billboard(exit,'EXIT / STREET',Color3.new(1,1,1))
 		for _,point in ipairs(j.points) do if point.roomOffset then
@@ -1735,6 +1745,7 @@ do
 		local _,h,r=rig(p); if not r or (s.captureUntil or 0)>now then Jobs.cancel(p,s,'Job failed: character unavailable.'); return end
 		if now>j.deadline then Jobs.cancel(p,s,'Job failed: time expired.'); return end
 		local car=driverCar(p,h); local pos=car and car.PrimaryPart.Position or r.Position
+		if s.sceneFreeze and s.sceneFreeze.car and s.sceneFreeze.car~=car then Jobs.cancel(p,s,'Job failed: vehicle left during task.'); return end
 		local dt=math.max(.01,now-j.lastSample); local moved=(pos-j.lastPos).Magnitude
 		-- Large discontinuities invalidate jobs rather than letting teleporting finish a route.
 		-- Entering/leaving a normal car shifts the observed position a few studs.
@@ -1755,6 +1766,7 @@ do
 		end
 		j.leftAt=nil
 		local cp=j.points[j.index]; if not cp then return end
+		if j.travelDeadline and not j.arrived and now>j.travelDeadline and cp.mode~='guard' and cp.mode~='race' and cp.mode~='escape' and not cp.requiresEscape then Jobs.cancel(p,s,'Job failed: travel time expired.'); return end
 		local near=flat(pos-cp.position).Magnitude<=cp.radius and math.abs(pos.Y-cp.position.Y)<=7
 		local allowed=near and now-j.stageAt>=.65
 		if cp.mode=='carStop' or cp.mode=='race' then
@@ -1769,7 +1781,7 @@ do
 		if s.sceneFreeze then allowed=not (cp.mode=='escape' or cp.requiresEscape) or (not s.raidPoliceAt and j.escaped and s.wanted==0) end
 		if j.paused then allowed=false end
 		if cp.mode=='run' then allowed=allowed and flat(r.AssemblyLinearVelocity).Magnitude>=(cp.sprint and 10 or 7) and moved/dt>=4 end
-		if allowed then stageScene(p,s,j,cp,r,h,now,car) end
+		if allowed then j.arrived=true; stageScene(p,s,j,cp,r,h,now,car) end
 		j.poseActive=allowed and (cp.mode=='challenge' or cp.mode=='pose' or cp.mode=='lock' or cp.mode=='loot' or cp.activity~=nil)
 		if j.activity and not j.activity.done and W:GetServerTimeNow()>=j.activity.deadline then if s.raidRoom then j.activity=nil; j.deadline-=5; message(p,'Console timed out - try again.'); send(p,s) else Jobs.cancel(p,s,'Job failed: activity time expired.') end; return end
 		-- The timer continues even when a player walks away. No free rerolls.
@@ -1805,7 +1817,7 @@ do
 			end
 		end
 		if cp.mode=='enter' then Jobs.openRoom(p,s,j,cp,r,h,now)
-		elseif cp.mode=='leave' then Jobs.leaveRoom(p,s,true); j.escaped=s.wanted==0 and not s.raidPoliceAt; if s.wanted>0 then s.pursuitEnd=math.min(s.pursuitEnd,now+40) end; j.deadline=now+math.max(65,math.ceil(j.distance/28)+35) end
+		elseif cp.mode=='leave' then Jobs.leaveRoom(p,s,true); j.escaped=s.wanted==0 and not s.raidPoliceAt; if s.wanted>0 then s.pursuitEnd=math.min(s.pursuitEnd,now+40) end; j.deadline=now+math.max(85,math.ceil(j.distance/28)+50); if s.bounty then s.bounty.expires=j.deadline end end
 		j.holdProgress=j.holdProgress+math.min(dt,.25)
 		if j.holdProgress<cp.hold then return end
 		if j.id=='Race' and j.index==1 then
@@ -1829,7 +1841,7 @@ do
 			message(p,'LOOT RECOVERED - reach the exit.')
 		end
 		Jobs.release(p,s); j.paused=false
-		j.index=j.index+1; j.stageAt=now; j.holdProgress=0; j.round=0; j.stageHits=0; j.timingAt=nil; j.nextTiming=nil; j.lock=nil; j.nextLock=nil; j.poseActive=false; j.activity=nil
+		j.index=j.index+1; j.arrived=false; j.stageAt=now; local nextCp=j.points[j.index]; j.travelDeadline=nextCp and now+math.max(12,math.ceil(flat(nextCp.position-j.lastPos).Magnitude/((j.id=='Fitness' or j.id=='Strength') and 12 or 22))+13) or nil; j.holdProgress=0; j.round=0; j.stageHits=0; j.timingAt=nil; j.nextTiming=nil; j.lock=nil; j.nextLock=nil; j.poseActive=false; j.activity=nil
 		if j.id=='Taxi' then message(p,j.index%2==0 and 'Passenger aboard. Drive to the drop-off.' or 'Passenger delivered. Pick up the next fare.') end
 		send(p,s)
 	end
@@ -2125,7 +2137,7 @@ local function hitPolice(p,s,n,damage,knockDir,knock,slow)
 	if slow then n.slowUntil=clock()+slow end
 	if n.hp<=0 then
 		if n.security then
-			if s.job then s.job.guardKills=(s.job.guardKills or 0)+1 end
+			if s.job then s.job.guardKills=(s.job.guardKills or 0)+1; s.job.securityAlive=math.max(0,(s.job.securityAlive or 1)-1); if n.callAt and not s.job.radioCalled then s.job.callRemaining=nil end end
 			destroyNPC(n); message(p,'SECURITY DISABLED'); send(p,s); return true
 		end
 		if n.roomPolice then destroyNPC(n); s.energy=math.min(100,s.energy+9); send(p,s); return true end
@@ -2367,7 +2379,7 @@ local function onCharacter(p,s,char)
 				aura(killer,8); killer.d.wins+=1; message(attacker,'PvP victory! +$'..reward); changed(attacker,killer)
 			else aura(killer,8); message(attacker,'Uneven fight: no loot or cash reward.'); changed(attacker,killer) end
 		end
-		s.bounty=nil
+		s.bounty=nil; s.raidPoliceAt=nil; s.raidPoliceHeat=nil
 		Jobs.cancel(p,s,'Job failed: you were defeated.')
 		s.lastHit=nil; s.energy=100; s.contractEnd=nil
 		if s.wanted>0 then endPursuit(p,s,false) else s.aura=math.max(0,s.aura-8); changed(p,s) end
@@ -2600,7 +2612,7 @@ function Jobs.securityStep(p,s,now,dt)
 	local j=s.job; local room=s.raidRoom
 	if s.raidPoliceAt and now>=s.raidPoliceAt then
 		local heat=s.raidPoliceHeat or 30; s.raidPoliceAt=nil; s.raidPoliceHeat=nil
-		if j then j.alarmed=true; j.escaped=false end
+		if j and C.Jobs[j.id].crime then j.alarmed=true; j.escaped=false end
 		Jobs.alarm(p,s,math.max(20,heat))
 		if j and j.lootTaken and not s.bounty then Bounty.begin(p,s,j,now) end
 		if room then
