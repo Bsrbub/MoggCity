@@ -104,6 +104,11 @@ for _,s in ipairs(segments) do
 	end
 end
 if #edges<2 then warn("[Traffic] No road graph") return end
+local function policeIntel(p,key)
+	local folder=SS:FindFirstChild("MoggPoliceIntelligence")
+	local record=folder and folder:FindFirstChild(tostring(p.UserId))
+	return record and record:GetAttribute(key)
+end
 local function laneOffset(e) return e.w>=40 and 12 or e.w>=34 and 10 or e.w/4 end
 local function lanePoint(e,t) return e.from.p:Lerp(e.to.p,t)+right(e.d)*laneOffset(e) end
 local function chooseNext(e,c)
@@ -112,7 +117,7 @@ local function chooseNext(e,c)
 		local char=c.policeTarget.Character
 		local r=char and char:FindFirstChild("HumanoidRootPart")
 		if r then
-			local intel=c.policeTarget:GetAttribute("MoggPoliceIntel")
+			local intel=policeIntel(c.policeTarget,"Position")
 			local target=c.chasePos or (typeof(intel)=="Vector3" and flat(intel) or c.p)
 			local goal,bestDistance=nil,math.huge
 			for _,n in ipairs(nodes) do local d=(n.p-target).Magnitude if d<bestDistance then goal=n bestDistance=d end end
@@ -1042,7 +1047,7 @@ policeBridge.Event:Connect(function(action,p,levelOrModel)
 	for _,c in ipairs(cars) do if c.policeTarget then total+=1 if c.policeTarget==p then own+=1 end end end
 	if total>=8 or own>=targetCount then return end
 	local r=p.Character and p.Character:FindFirstChild("HumanoidRootPart") if not r then return end
-	local station=p:GetAttribute("MoggPoliceStation")
+	local station=policeIntel(p,"Station")
 	local target=typeof(station)=="Vector3" and flat(station) or Vector3.zero
 	-- Reserve a slot at the existing total budget, only by recycling a distant
 	-- unoccupied civilian NPC (never a parked, police, or owned garage car).
@@ -1134,12 +1139,12 @@ RunService.Heartbeat:Connect(function(dt)
 		elseif c.mode=="NPC" then
 			if c.policeTarget then
 				local r=c.policeTarget.Character and c.policeTarget.Character:FindFirstChild("HumanoidRootPart")
-				local intel=c.policeTarget:GetAttribute("MoggPoliceIntel")
+				local intel=policeIntel(c.policeTarget,"Position")
 				if c.policeTarget.Parent~=Players or not r or typeof(intel)~="Vector3" then remove(i,c) continue end
 				local pursued=drivers[c.policeTarget]
 				local driving=pursued and pursued.seat.Occupant and pursued.seat.Occupant.Parent==c.policeTarget.Character
 				local sight=c.model:GetAttribute("MoggPoliceSight")==true
-				local phase=c.policeTarget:GetAttribute("MoggPolicePhase")
+				local phase=policeIntel(c.policeTarget,"Phase")
 				local level=c.model:GetAttribute("MoggPoliceLevel") or 1
 				c.chasePos=flat(intel)
 				if phase=="search" and not sight then
