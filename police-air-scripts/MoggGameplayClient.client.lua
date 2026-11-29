@@ -1490,8 +1490,9 @@ do
 		sceneControls.Size=UDim2.fromOffset(175,pauseScene.Visible and 88 or 48)
 		alertPanel.Visible=not not (eta or call or (j and j.interior))
 		if eta then local remaining=math.max(0,eta-(now-lastStateAt)); alertTitle.Text=remaining>20 and 'SECURITY RADIO CALL' or 'POLICE INBOUND'; alertTitle.TextColor3=palette.red; alertDetail.Text=string.format('ARRIVAL IN %.1f s',remaining)
-		elseif call then alertTitle.Text='SECURITY RADIO CALL'; alertTitle.TextColor3=palette.red; alertDetail.Text=string.format('STOP THE CALLER  /  %.1f s',math.max(0,call-(now-lastStateAt)))
-		elseif j and j.interior then alertTitle.Text=(state.wanted or 0)>0 and 'POLICE ON SITE' or 'SECURITY PATROL'; alertTitle.TextColor3=(state.wanted or 0)>0 and palette.red or palette.gold; alertDetail.Text='GUARDS REMAINING: '..tostring(j.securityAlive or 0)..(j.paused and '  /  TASK PAUSED' or '') end
+		elseif call then alertTitle.Text='SECURITY RADIO CALL'; alertTitle.TextColor3=palette.red; alertDetail.Text=string.format('STOP CALLER / %.1f s / %d LEFT',math.max(0,call-(now-lastStateAt)),j.securityAlive or 0)
+		elseif j and j.interior then local cleared=(j.securityAlive or 0)==0 and not j.radioSent
+			alertTitle.Text=(state.wanted or 0)>0 and 'POLICE ON SITE' or cleared and 'ALARM PREVENTED' or 'SECURITY PATROL'; alertTitle.TextColor3=(state.wanted or 0)>0 and palette.red or cleared and palette.green or palette.gold; alertDetail.Text='GUARDS: '..tostring(j.securityAlive or 0)..'/'..tostring(j.securityTotal or 0)..(j.paused and '  /  TASK PAUSED' or '') end
 		comfort.Visible=not not (j and j.id=='Taxi' and j.comfort~=nil and not jobUI.activityOpen and (state.wanted or 0)==0)
 		if comfort.Visible then
 			local v=math.clamp(j.comfort,0,100); fill.Size=UDim2.fromScale(v/100,1); fill.BackgroundColor3=v>70 and palette.green or v>35 and palette.gold or palette.red
