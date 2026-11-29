@@ -1456,7 +1456,7 @@ do
 	function Jobs.activityInput(p,s,id,extra)
 		local j=s.job; local a=j and j.activity; local now=W:GetServerTimeNow()
 		if not a or j.paused or j.id~=id or type(extra)~='table' or extra.nonce~=a.nonce or extra.rev~=a.rev or not finite(extra.choice) or extra.choice%1~=0 or extra.choice<1 or extra.choice>3 or now<a.readyAt or now>=a.deadline then return end
-		local cp=j.points[j.index]; local _,h,r=rig(p); if not r or not cp or not cp.activity or a.progress>=a.goal then return end
+		local cp=j.points[j.index]; local _,h,r=rig(p); if not r or not cp or not cp.activity or a.progress>=a.goal or (cp.roomOffset and not s.sceneFreeze) then return end
 		local car=driverCar(p,h); local pos=car and car.PrimaryPart.Position or r.Position
 		if flat(pos-cp.position).Magnitude>cp.radius or math.abs(pos.Y-cp.position.Y)>7 then return end
 		if cp.mode=='carStop' then
@@ -1813,7 +1813,7 @@ do
 		local j=s.job; local lock=j and j.lock; local now=W:GetServerTimeNow()
 		if not lock or j.paused or j.id~=id or type(extra)~='table' or extra.nonce~=lock.nonce or extra.rev~=lock.rev or not finite(extra.tile) or extra.tile%1~=0 or extra.tile<1 or extra.tile>lock.size*lock.size then return end
 		local cp=j.points[j.index]; local _,h,r=rig(p)
-		if not cp or cp.mode~='lock' or not r or carFor(h) or flat(r.Position-cp.position).Magnitude>cp.radius or math.abs(r.Position.Y-cp.position.Y)>7 or now>=lock.deadline then return end
+		if not cp or cp.mode~='lock' or not r or carFor(h) or (cp.roomOffset and not s.sceneFreeze) or flat(r.Position-cp.position).Magnitude>cp.radius or math.abs(r.Position.Y-cp.position.Y)>7 or now>=lock.deadline then return end
 		local column=(extra.tile-1)%lock.size+1
 		if C.Circuit.scanner(lock,now)==column then send(p,s); return end
 		lock.masks[extra.tile]=C.Circuit.rotate(lock.masks[extra.tile]); lock.rev+=1
@@ -1921,13 +1921,17 @@ do
 		end
 		if cp.mode=='escape' or cp.requiresEscape then allowed=allowed and not s.raidPoliceAt and j.escaped==true and s.wanted==0 end
 		if cp.mode=='guard' then allowed=(j.guardKills or 0)>=(cp.kills or 2) end
+		if cp.mode=='leave' and s.raidRoom then allowed=allowed and s.raidRoom.cf:PointToObjectSpace(r.Position).Z>s.raidRoom.d/2+.5 end
 		if s.sceneFreeze then allowed=not (cp.mode=='escape' or cp.requiresEscape) or (not s.raidPoliceAt and j.escaped and s.wanted==0) end
 		if j.paused then allowed=false end
 		if cp.mode=='run' then allowed=allowed and flat(r.AssemblyLinearVelocity).Magnitude>=(cp.sprint and 10 or 7) and moved/dt>=4 end
 		if allowed and cp.roomOffset and cp.mode~='leave' and cp.mode~='guard' and not s.sceneFreeze then
 		allowed=lineClear(r.Position,cp.position+Vector3.new(0,3,0),excludes(p,nil))
 	end
-	if allowed then j.arrived=true; stageScene(p,s,j,cp,r,h,now,car) end
+	if allowed then
+			j.arrived=true; stageScene(p,s,j,cp,r,h,now,car)
+			if cp.roomOffset and (cp.activity or cp.mode=='lock') and not s.sceneFreeze then allowed=false end
+		end
 		j.poseActive=allowed and (cp.mode=='challenge' or cp.mode=='pose' or cp.mode=='lock' or cp.mode=='loot' or cp.activity~=nil)
 		if j.activity and not j.activity.done and W:GetServerTimeNow()>=j.activity.deadline then if s.raidRoom then j.activity=nil; j.deadline-=5; message(p,'Console timed out - try again.'); send(p,s) else Jobs.cancel(p,s,'Job failed: activity time expired.') end; return end
 		-- The timer continues even when a player walks away. No free rerolls.
