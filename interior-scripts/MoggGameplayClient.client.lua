@@ -110,6 +110,7 @@ local function builtinConfig()
 		table.insert(C.JobOrder,id)
 	end
 	C.Jobs.BreakIn.raid='scan'; C.Jobs.BankHeist.raid='tune'; C.Jobs.AuraRush.raid='arena'; C.Jobs.TowerHeist.raid='circuit'
+C.Jobs.BreakIn.site='Clinic'; C.Jobs.BankHeist.site='Bank'; C.Jobs.AuraRush.site='Gym'; C.Jobs.TowerHeist.site='Tower'
 	C.Jobs.BreakIn.description='Match implant emblems and recover a specimen.'; C.Jobs.BankHeist.description='Synchronize the aura reserve and defeat the security squad.'; C.Jobs.AuraRush.description='Defeat the aura lab security squad and extract the prototype.'; C.Jobs.TowerHeist.description='Connect the aura circuit, defeat elite security and extract the prototype.'
 	C.UpgradeOrder={'Armor','Engine','Handling','Laser','Pulse'}
 
@@ -932,7 +933,8 @@ do
 			arrow.Text='↑'; arrow.Rotation=math.deg(angle)
 		else arrow.Text='•'; arrow.Rotation=0 end
 		local detail=j.hold and j.hold>0 and (j.holdProgress or 0)>0 and string.format('  /  HOLD %.1f/%.1fs',j.holdProgress,j.hold) or j.raceTime and string.format(' / %.1fs vs %ds',j.raceTime+(now-lastStateAt),j.rivalTime or 0) or ''
-		distance.Text=math.floor(d+.5)..' studs'..detail..(j.comfort and (' / COMFORT '..j.comfort..'%') or '')
+		distance.Text=math.floor(d+.5)..' studs'..detail..(j.travelRemaining and (' / ETA '..math.max(0,math.ceil(j.travelRemaining-(now-lastStateAt)))..'s') or '')..(j.comfort and (' / COMFORT '..j.comfort..'%') or '')
+		distance.TextColor3=j.travelRemaining and j.travelRemaining<8 and palette.red or palette.teal
 		tag.Text='▼  '..math.floor(d+.5)..' studs\n'..(j.mode=='race' and 'CHECKPOINT' or j.mode=='carStop' and 'STOP HERE' or j.sprint and 'SPRINT THROUGH' or 'JOB TARGET')
 	end
 end
@@ -1226,6 +1228,7 @@ local function damageNumber(pos,damage,defeated)
 end
 update.OnClientEvent:Connect(function(kind,a,b,c,d,e)
 	if kind=='State' and type(a)=='table' then
+		if jobUI.restoreCamera and (not a.job or a.job.paused or (state and state.job and (state.job.id~=a.job.id or state.job.index~=a.job.index))) then jobUI.restoreCamera() end
 		state=a; lastStateAt=os.clock(); combatPerks=C.Perks(state)
 		for _,ability in ipairs(C.Abilities) do combatStats[ability.id]=C.AbilityStats(state,ability.id) end
 		for id,remaining in pairs(state.cooldowns or {}) do if type(remaining)=='number' then localCooldown[id]=math.max(localCooldown[id] or 0,lastStateAt+remaining) end end
@@ -1235,7 +1238,7 @@ update.OnClientEvent:Connect(function(kind,a,b,c,d,e)
 		local tag=label(flash,'-'..math.ceil(a)..' HP',UDim2.new(.5,-60,.5,70),UDim2.fromOffset(120,30),Enum.Font.GothamBlack,palette.red,Enum.TextXAlignment.Center); tag.TextSize=21; tag.ZIndex=31; tag.TextStrokeTransparency=.35
 		Tween:Create(flash,TweenInfo.new(.3),{BackgroundTransparency=1}):Play(); Tween:Create(tag,TweenInfo.new(.55),{TextTransparency=1,TextStrokeTransparency=1,Position=UDim2.new(.5,-60,.5,45)}):Play(); Debris:AddItem(flash,.6)
 	elseif kind=='Hit' then damageNumber(a,b,c)
-	elseif kind=='Captured' then showCapture(a)
+	elseif kind=='Captured' then if jobUI.restoreCamera then jobUI.restoreCamera() end; showCapture(a)
 	elseif kind=='Notice' then notify(a)
 	elseif kind=='Shop' and type(a)=='string' then openMenu(a)
 	elseif kind=='FX' then if not (a=='Laser' and e==player.UserId and holding=='Laser' and predicted[1].Transparency<1) then transient(a,b,c,d,e) end
