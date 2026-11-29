@@ -14348,15 +14348,31 @@ do
 		local room={model=folder,cf=cf,w=w,d=d,center=cf.Position,entry=entry,outside=outside,face=forward,kind=kind,doors=doors,gap=gap,desk=rear+1.6}
 		local record={kind=kind,position=outside,counter=counter,room=room,model=folder}; room.record=record
 		shops[#shops+1]=record
-		prompt(screen,Enum.KeyCode.G,'Shop',C.ShopNames[kind],10,.12,function(player)
+		-- Minimap's existing scanner expects <kind>_Service/Terminal in this folder.
+		-- A tiny invisible, non-interactive marker restores that contract without
+		-- placing the old physical terminals back in the city or blocking sidewalks.
+		local mapSite=Instance.new('Model'); mapSite.Name=kind..'_Service'
+		mapSite.ModelStreamingMode=Enum.ModelStreamingMode.Persistent
+		local marker=part(mapSite,'Terminal',Vector3.new(.1,.1,.1),CFrame.new(outside),Color3.new(1,1,1))
+		marker.Transparency=1; mapSite.Parent=stations
+		-- All three actions share one screen, but need separate screen-space rows.
+		local function counterPrompt(key,gamepad,action,offset,fn)
+			local q=prompt(screen,key,action,C.ShopNames[kind],10,.12,fn)
+			q.Exclusivity=Enum.ProximityPromptExclusivity.OnePerButton
+			q.GamepadKeyCode=gamepad
+			q.UIOffset=Vector2.new(0,offset)
+			q.ClickablePrompt=true
+			return q
+		end
+		counterPrompt(Enum.KeyCode.G,Enum.KeyCode.ButtonX,'Shop',-84,function(player)
 			local state=states[player]; if not state or not interact(player,state,kind,false) then return end
 			send(player,state); update:FireClient(player,'Shop',(kind=='Tower' or kind=='Hotel' or kind=='Marina') and ('Jobs:'..kind) or kind)
 		end)
-		prompt(screen,Enum.KeyCode.J,'Jobs',C.ShopNames[kind],10,.12,function(player)
+		counterPrompt(Enum.KeyCode.J,Enum.KeyCode.ButtonY,'Jobs',0,function(player)
 			local state=states[player]; if not state or not interact(player,state,kind,false) then return end
 			send(player,state); update:FireClient(player,'Shop','Jobs:'..kind)
 		end)
-		prompt(screen,Enum.KeyCode.R,'Raids',C.ShopNames[kind],10,.12,function(player)
+		counterPrompt(Enum.KeyCode.R,Enum.KeyCode.ButtonR1,'Raids',84,function(player)
 			local state=states[player]; if not state or not interact(player,state,kind,false) then return end
 			send(player,state); update:FireClient(player,'Shop','Raids:'..kind)
 		end)
