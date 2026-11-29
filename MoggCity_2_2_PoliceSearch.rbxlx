@@ -11519,7 +11519,12 @@ policeBridge.Event:Connect(function(action,p,levelOrModel)
 	if total>=8 or own>=targetCount then return end
 	local r=p.Character and p.Character:FindFirstChild("HumanoidRootPart") if not r then return end
 	local station=policeIntel(p,"Station")
+	local intel=policeIntel(p,"Position")
+	if typeof(intel)~="Vector3" then return end
 	local target=typeof(station)=="Vector3" and flat(station) or Vector3.zero
+	-- District cruisers answer far-away calls and replace missing search cars
+	-- around the last report, not around the actual hidden player.
+	if (target-flat(intel)).Magnitude>110 or own>0 or policeIntel(p,"Phase")=="search" then target=flat(intel) end
 	-- Reserve a slot at the existing total budget, only by recycling a distant
 	-- unoccupied civilian NPC (never a parked, police, or owned garage car).
 	local recycleIndex
@@ -11546,8 +11551,8 @@ policeBridge.Event:Connect(function(action,p,levelOrModel)
   if len>=startMargin+endMargin+2 then
    local pos=a+e.d*random:NextNumber(startMargin,len-endMargin)
    local delta=pos-target; local d=delta.Magnitude
-   if d>=35 and d<=(driving and 125 or 105) and clearSpawn(pos) then
-    candidates[#candidates+1]={e=e,pos=pos,score=math.abs(d-40)}
+   if d>=45 and d<=135 and (pos-flat(r.Position)).Magnitude>=40 and clearSpawn(pos) then
+    candidates[#candidates+1]={e=e,pos=pos,score=math.abs(d-75)}
    end
   end
  end
@@ -11560,7 +11565,7 @@ policeBridge.Event:Connect(function(action,p,levelOrModel)
 		if len>=startMargin+endMargin+2 then
 			local pos=candidate.pos
 			local d=(pos-target).Magnitude
-			if d>=35 and d<=(driving and 125 or 105) and clearSpawn(pos) then
+			if d>=45 and d<=135 and (pos-flat(r.Position)).Magnitude>=40 and clearSpawn(pos) then
 				local variant=level>=4 and random:NextInteger(1,3) or level>=2 and random:NextInteger(1,2) or 1
 				local t=types[variant==1 and 1 or variant==2 and 2 or 3]
 				local unitName=variant==1 and "PATROL" or variant==2 and "INTERCEPTOR" or "ARMORED"
@@ -11619,8 +11624,9 @@ RunService.Heartbeat:Connect(function(dt)
 				local level=c.model:GetAttribute("MoggPoliceLevel") or 1
 				c.chasePos=flat(intel)
 				if phase=="search" and not sight then
-					local angle=(math.floor(now/9)+(c.born or 0))*2.4
-					c.chasePos=c.chasePos+Vector3.new(math.cos(angle)*45,0,math.sin(angle)*45)
+					local angle=(math.floor(now/16)+(c.born or 0))*2.4
+					local radius=65+level*10
+					c.chasePos=c.chasePos+Vector3.new(math.cos(angle)*radius,0,math.sin(angle)*radius)
 				end
 				c.cruise=(phase=="search" and 30 or driving and (58+level*2.4) or (42+level*2))*(c.model:GetAttribute("MoggPoliceSpeedFactor") or 1)
                 c.intercepting=not not (driving and sight)
@@ -13632,7 +13638,7 @@ local function snapshot(p,s)
 	for id,untilTime in pairs(s.cooldowns) do if untilTime>n then cd[id]=untilTime-n end end
 	return {job=Jobs.snapshot(s,n),raidPoliceETA=s.raidPoliceAt and math.max(0,s.raidPoliceAt-n) or nil,bounties=Bounty.list(p,n),bountySelf=Bounty.active(s,n) and s.bounty.reward or 0,disrupted=math.max(0,(s.disruptedUntil or 0)-n),raceBest=s.d.raceBest or 0,cooldowns=cd,counter=math.max(0,(s.counterUntil or 0)-n),cash=s.d.cash,bank=s.d.bank,owned=s.d.owned,equipped=s.d.equipped,insured=s.d.insured,cars=s.d.cars,tuning=s.d.tuning,wins=s.d.wins,
 		status=status,psl=psl,appeal=appeal,level=C.Level(s.d,s.aura),aura=math.floor(s.aura+.5),energy=math.floor(s.energy+.5),
-		wanted=s.wanted or 0,pursuit=math.max(0,math.ceil(((s.policePhase=='search' and s.policeSearchUntil or s.policePhase=='dispatch' and s.policeDispatchUntil) or 0)-n)),policePhase=s.policePhase,policeIntel=s.policeIntel,policeRadius=75+(s.wanted or 0)*10,arrestProgress=s.policeArrestProgress or 0,protection=0,
+		wanted=s.wanted or 0,pursuit=math.max(0,math.ceil(((s.policePhase=='search' and s.policeSearchUntil or s.policePhase=='dispatch' and s.policeDispatchUntil) or 0)-n)),policePhase=s.policePhase,policeIntel=s.policeIntel,policeRadius=100+(s.wanted or 0)*15,arrestProgress=s.policeArrestProgress or 0,protection=0,
 		mission=false,contract=0,capture=s.capture and (s.captureUntil or 0)>n and {cash=s.capture.cash,items=s.capture.items,remaining=math.max(0,s.captureUntil-n),id=s.capture.id} or nil,shield=math.max(0,(s.shieldUntil or 0)-n),buff=math.max(0,(s.buffUntil or 0)-n),saved=s.persist}
 end
 local function send(p,s)
@@ -15194,7 +15200,7 @@ do
 			local q=cp.siteRoom.cf:PointToObjectSpace(r.Position)
 			if math.abs(q.X)>cp.siteRoom.w/2-1 or math.abs(q.Z)>cp.siteRoom.d/2-1 then return end
 			if not Jobs.openRoom(p,s,j,cp,r,h,now) then return end
-		elseif cp.mode=='leave' then Jobs.leaveRoom(p,s,true); j.escaped=s.wanted==0 and not s.raidPoliceAt; j.deadline=now+math.max((s.wanted>0 or s.raidPoliceAt) and 190 or 85,math.ceil(j.distance/28)+50)+(s.raidPoliceAt and math.max(0,s.raidPoliceAt-now) or 0); if s.bounty then s.bounty.expires=j.deadline end end
+		elseif cp.mode=='leave' then Jobs.leaveRoom(p,s,true); j.escaped=s.wanted==0 and not s.raidPoliceAt; j.deadline=now+math.max((s.wanted>0 or s.raidPoliceAt) and 270 or 85,math.ceil(j.distance/28)+50)+(s.raidPoliceAt and math.max(0,s.raidPoliceAt-now) or 0); if s.bounty then s.bounty.expires=j.deadline end end
 		j.holdProgress=j.holdProgress+math.min(dt,.25)
 		if j.holdProgress<cp.hold then return end
 		if j.id=='Race' and j.index==1 then
@@ -15448,12 +15454,25 @@ function Jobs.policePublish(p,s)
 	record:SetAttribute('Phase',s.policePhase)
 	record:SetAttribute('Station',Jobs.policeStation())
 end
+-- Responding units must actually reach the reported area before the
+-- no-contact dispatch window can count as a completed response.
+function Jobs.policeCoverage(p,s)
+	local intel=s.policeIntel; if not intel then return false end
+	for _,n in pairs(npcs) do
+		if n.owner==p and n.police and not n.security and not n.roomPolice and not n.flight and flat(n.pos-intel).Magnitude<=65 then return true end
+	end
+	local traffic=W:FindFirstChild('MoggTraffic')
+	if traffic then for _,m in ipairs(traffic:GetChildren()) do
+		if m:IsA('Model') and m.PrimaryPart and m:GetAttribute('MoggPoliceTarget')==p.UserId and (m:GetAttribute('MoggPoliceHealth') or 0)>0 and flat(m.PrimaryPart.Position-intel).Magnitude<=65 then return true end
+	end end
+	return false
+end
 function Jobs.policeSight(p,s,pos,now,close)
 	if s.wanted<=0 or not pos then return end
 	s.policeIntel=pos; s.policeLastSeen=now
 	if close then s.policeCloseAt=now end
 	if s.policePhase~='pursuit' then
-		s.policePhase='pursuit'; s.policeSearchUntil=nil
+		s.policePhase='pursuit'; s.policeSearchUntil=nil; s.policeSearchGrace=0
 		message(p,'POLICE HAVE VISUAL CONTACT!'); Jobs.policePublish(p,s); send(p,s)
 	end
 end
@@ -15461,7 +15480,7 @@ local function startPursuit(p,s,level)
 	local now=clock()
 	s.wanted=math.clamp(level,1,5); s.pursuitEnd=0; s.d.pendingPursuit=true
 	s.policePhase='dispatch'; s.policeIntel=posOf(p); s.policeLastSeen=nil
-	s.policeDispatchUntil=now+22+s.wanted*2; s.policeSearchUntil=nil
+	s.policeDispatchUntil=now+12; s.policeDispatchMax=now+50; s.policeSearchUntil=nil; s.policeSearchGrace=0
 	s.policeCrimeAt=s.lastAuraGain; s.policeCloseAt=nil; s.policeArrestSince=nil; s.policeArrestProgress=0; s.policeSample=nil
 	s.nextPolice=0; s.nextPoliceCar=0; s.pursuitDriving=false; s.nextPoliceStrike=0; s.nextPoliceWindup=0; s.footPressureUntil=0; s.disruptedUntil=0
 	Jobs.policePublish(p,s)
@@ -15514,7 +15533,7 @@ function Jobs.policeTick(p,s,now)
 		s.policeCrimeAt=s.lastAuraGain
 		if s.policePhase=='search' then
 			s.policePhase='dispatch'; s.policeIntel=pos; s.policeLastSeen=nil
-			s.policeDispatchUntil=now+10; s.policeSearchUntil=nil; s.nextPolice=0; s.nextPoliceCar=0
+			s.policeDispatchUntil=now+10; s.policeDispatchMax=now+50; s.policeSearchUntil=nil; s.policeSearchGrace=0; s.nextPolice=0; s.nextPoliceCar=0
 			message(p,'NEW INCIDENT REPORTED - search interrupted.')
 		end
 	end
@@ -15530,13 +15549,28 @@ function Jobs.policeTick(p,s,now)
 	else s.policeArrestSince=nil; s.policeArrestProgress=0 end
 	if s.raidRoom then
 		s.policePhase='pursuit'; s.policeSearchUntil=nil; s.policeLastSeen=now
-	elseif s.policePhase=='dispatch' and now>=(s.policeDispatchUntil or now) or s.policePhase=='pursuit' and now-(s.policeLastSeen or -1000)>=5 then
-		s.policePhase='search'; s.policeSearchUntil=now+14+s.wanted*4
+	elseif s.policePhase=='dispatch' then
+		if now>=(s.policeDispatchUntil or now) then
+			if Jobs.policeCoverage(p,s) or now>=(s.policeDispatchMax or now) then
+				s.policePhase='search'; s.policeSearchUntil=now+22+s.wanted*4; s.policeSearchGrace=0
+				message(p,'POLICE SEARCHING THE REPORTED AREA.')
+			else
+				-- Keep the display alive while the first patrol is en route.
+				s.policeDispatchUntil=math.min(now+3,s.policeDispatchMax or now)
+			end
+		end
+	elseif s.policePhase=='pursuit' and now-(s.policeLastSeen or -1000)>=5 then
+		s.policePhase='search'; s.policeSearchUntil=now+22+s.wanted*4; s.policeSearchGrace=0
 		message(p,'VISUAL CONTACT LOST - stay out of sight.')
 	elseif s.policePhase=='search' and now>=(s.policeSearchUntil or math.huge) then
+		-- Let backup reach the area if every search unit is still en route.
+		-- The bounded grace avoids an endless wanted state on a broken route.
+		if not Jobs.policeCoverage(p,s) and (s.policeSearchGrace or 0)<12 then
+			s.policeSearchGrace=(s.policeSearchGrace or 0)+3; s.policeSearchUntil=now+3; Jobs.policePublish(p,s); return
+		end
 		if s.wanted<=1 then endPursuit(p,s,true); return end
 		s.wanted-=1; s.aura=10+s.wanted*10; s.lastAuraPeak=s.aura
-		s.policeSearchUntil=now+14+s.wanted*4
+		s.policeSearchUntil=now+22+s.wanted*4; s.policeSearchGrace=0
 		-- De-escalate the remaining fleet without using the hidden player's position.
 		local keep={}; local intel=s.policeIntel or Jobs.policeStation()
 		for _,n in pairs(npcs) do if n.police and n.owner==p and not n.security and not n.roomPolice and not n.flight then keep[#keep+1]=n end end
@@ -15929,6 +15963,39 @@ local function policeLunge(n,goal,dt,speed,ignore)
 	local nextPos=n.pos+dir*step; local y=floorAt(nextPos)
 	if y and math.abs(y-n.pos.Y)<=2.5 then n.pos=Vector3.new(nextPos.X,y,nextPos.Z); n.dir=dir end
 end
+-- Ground-level sweep points: choose open ground in rotating sectors instead
+-- of repeatedly choosing random points inside solid buildings.
+function Jobs.sweepGoal(n,intel,radius)
+	local params=OverlapParams.new()
+	params.FilterType=Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances={actors,lootRoot,stations}
+	params.RespectCanCollide=true; params.MaxParts=16
+	n.searchSector=(n.searchSector or rng:NextInteger(0,7))+1
+	for attempt=1,16 do
+		local angle=((n.searchSector+math.floor((attempt-1)/2))%8)*math.pi/4+rng:NextNumber(-.24,.24)
+		local distance=attempt%2==1 and radius*.7 or radius*.35
+		local sample=intel+Vector3.new(math.cos(angle)*distance,0,math.sin(angle)*distance)
+		local y=floorAt(sample)
+		if y then
+			local goal=Vector3.new(sample.X,y,sample.Z)
+			local free=true
+			for _,obj in ipairs(W:GetPartBoundsInBox(CFrame.new(goal+Vector3.new(0,2.4,0)),Vector3.new(3,4,3),params)) do
+				if obj.CanCollide and obj.Position.Y+obj.Size.Y/2>y+.35 then free=false; break end
+			end
+			if free then return goal end
+		end
+	end
+	-- Real sidewalk routes are a reliable alternative when terrain samples fail.
+	local best,score=nil,math.huge
+	for _,route in ipairs(routes) do
+		local d=flat(route.mid-intel).Magnitude
+		if d>15 and d<radius and flat(route.mid-n.pos).Magnitude>8 then
+			local v=math.abs(d-radius*.65)+rng:NextNumber(0,25)
+			if v<score then best,score=route.mid,v end
+		end
+	end
+	return best or intel
+end
 local function policeStep(n,dt)
 	local owner=n.owner; local s=states[owner]; local char,h,r=rig(owner)
 	if not s or s.wanted==0 or not r or s.closing then destroyNPC(n); return end
@@ -15944,16 +16011,16 @@ local function policeStep(n,dt)
 		n.windupAt=nil; n.windupTarget=nil; n.model:SetAttribute('Windup',false)
 		local intel=s.policeIntel or Jobs.policeStation()
 		local goal=intel
-		if s.policePhase=='search' and (flat(intel-n.pos)).Magnitude<75+s.wanted*10 then
-			if not n.searchGoal or now>=(n.searchGoalUntil or 0) or flat(n.searchGoal-n.pos).Magnitude<5 or not n.searchAnchor or flat(intel-n.searchAnchor).Magnitude>8 then
-				local angle=rng:NextNumber(0,math.pi*2); local radius=rng:NextNumber(10,75+s.wanted*10)
-				local candidate=intel+Vector3.new(math.cos(angle)*radius,0,math.sin(angle)*radius)
-				local y=floorAt(candidate)
-				n.searchGoal=y and Vector3.new(candidate.X,y,candidate.Z) or intel
-				n.searchAnchor=intel; n.searchGoalUntil=now+7; n.waypoints=nil
+		local radius=100+s.wanted*15
+		if s.policePhase=='search' and (flat(intel-n.pos)).Magnitude<radius then
+			if not n.searchGoal or flat(n.searchGoal-n.pos).Magnitude<5 or not n.searchAnchor or flat(intel-n.searchAnchor).Magnitude>12 or now>=(n.searchGoalUntil or 0) then
+				n.searchGoal=Jobs.sweepGoal(n,intel,radius)
+				n.searchAnchor=intel; n.searchGoalUntil=now+24; n.waypoints=nil; n.pathAt=0
 			end
 			goal=n.searchGoal
-		end
+		else n.searchGoal=nil end
+		local floor=floorAt(goal)
+		if floor then goal=Vector3.new(goal.X,floor,goal.Z) end
 		local delta=flat(goal-n.pos); local distance=delta.Magnitude
 		if distance<3 then n.dir=Vector3.new(math.cos(now),0,math.sin(now)); pose(n,0); return end
 		local direction=unit(delta); local ignore=excludes(nil,owner)
@@ -15962,12 +16029,21 @@ local function policeStep(n,dt)
 			if wp and flat(wp.Position-n.pos).Magnitude<2 then n.waypoint=n.waypoint+1; wp=n.waypoints[n.waypoint] end
 			if wp then direction=unit(flat(wp.Position-n.pos)) else pathTo(n,goal); pose(n,0); return end
 		else n.waypoints=nil end
-		local step=math.min(role.speed*dt*.85,distance)
+		local step=math.min(role.speed*dt*.95,distance)
 		local proposed=n.pos+direction*step
 		if lineClear(from,from+direction*(step+1),ignore) then
 			local y=floorAt(proposed)
 			if y and math.abs(y-n.pos.Y)<2.5 then n.pos=Vector3.new(proposed.X,y,proposed.Z); n.dir=direction; pose(n,now*role.speed*.5) end
-		else pathTo(n,goal); n.waypoints=nil; pose(n,0) end
+		else
+			-- Try a short lateral step rather than repeatedly throwing away a
+			-- valid path on the corner of a building.
+			local side=Vector3.new(-direction.Z,0,direction.X); local moved=false
+			for _,v in ipairs({side,-side}) do
+				local q=n.pos+v*step; local y=floorAt(q)
+				if y and math.abs(y-n.pos.Y)<2.5 and lineClear(from,from+v*(step+1),ignore) then n.pos=Vector3.new(q.X,y,q.Z); n.dir=v; pose(n,now*role.speed*.5); moved=true; break end
+			end
+			if not moved then n.waypoints=nil; pathTo(n,goal); pose(n,0) end
+		end
 		return
 	end
 	n.searchGoal=nil
@@ -16154,7 +16230,7 @@ function Jobs.securityStep(p,s,now,dt)
 		local heat=s.raidPoliceHeat or 30; s.raidPoliceAt=nil; s.raidPoliceHeat=nil
 		if j and C.Jobs[j.id].crime then j.alarmed=true; j.escaped=false end
 		Jobs.alarm(p,s,math.max(20,heat))
-		if j and C.Jobs[j.id].crime and not room then j.deadline=math.max(j.deadline,now+190+math.max(25,math.ceil(j.distance/28)+15)) end
+		if j and C.Jobs[j.id].crime and not room then j.deadline=math.max(j.deadline,now+270+math.max(25,math.ceil(j.distance/28)+15)) end
 		if j and j.lootTaken and not s.bounty then Bounty.begin(p,s,j,now) end
 		if room then
 			for i=1,2 do local n=createNPC(room.cf:PointToWorldSpace(Vector3.new(i==1 and -3 or 3,0,room.d/2-4)),nil,p,math.max(1,s.wanted),'Recruiter'); n.roomPolice=true; n.room=room; n.label.Text='POLICE RESPONSE' end
@@ -16197,14 +16273,14 @@ function Jobs.securityStep(p,s,now,dt)
 	j.securityAlive=alive; j.callRemaining=not alerted and remaining or nil
 end
 local function spawnPolice(p,s)
-	if s.raidRoom or s.policePhase=='search' then return end
+	if s.raidRoom then return end
 	local pos=s.policeIntel; if not pos or s.wanted==0 or clock()<(s.nextPolice or 0) then return end
 	local policeCount=0; for _,n in pairs(npcs) do if n.police and not n.security and not n.roomPolice then policeCount=policeCount+1 end end
 	local _,h=rig(p); local driving=carFor(h)~=nil
 	local footPressure=not driving and clock()<(s.footPressureUntil or 0)
 	local cap=driving and math.min(5,s.wanted+1) or math.min(7,s.wanted+1+(s.wanted>=3 and 1 or 0))
 	if policeCount>=MAX_POLICE or policeFor(p)>=cap then return end
-	s.nextPolice=clock()+(footPressure and 1.15 or math.max(1.8,4.7-s.wanted*.5))
+	s.nextPolice=clock()+(s.policePhase=='search' and 6 or footPressure and 1.15 or math.max(1.8,4.7-s.wanted*.5))
 	local counts={}
 	for _,n in pairs(npcs) do if n.police and n.owner==p and not n.flight then counts[n.roleId or 'Recruiter']=(counts[n.roleId or 'Recruiter'] or 0)+1 end end
 	local pool=s.wanted==1 and {'Recruiter'} or s.wanted==2 and {'Recruiter','Hunter','Sprinter'} or s.wanted==3 and {'Recruiter','Hunter','Sprinter','Juggernaut'} or s.wanted==4 and {'Hunter','Sprinter','Juggernaut','Disruptor'} or {'Hunter','Sprinter','Juggernaut','Disruptor','Commander'}
@@ -16218,15 +16294,38 @@ local function spawnPolice(p,s)
 		end
 	end
 	roleId=roleId or 'Hunter'
+	-- Station dispatch is retained when the incident is nearby. Farther away,
+	-- a district patrol responds from public sidewalks around the REPORTED area,
+	-- never from the hidden player's current coordinates.
 	local options={}; local station=Jobs.policeStation()
-	for _,r in ipairs(routes) do options[#options+1]=r.mid end
-	table.sort(options,function(a,b) return (a-station).Magnitude<(b-station).Magnitude end)
+	local localResponse=flat(station-pos).Magnitude>110 or s.policePhase=='search' or policeFor(p)>0
+	for _,route in ipairs(routes) do
+		local at=route.mid; local d=flat(at-pos).Magnitude
+		if localResponse then
+			if d>=45 and d<=120 then options[#options+1]=at end
+		else
+			local ds=flat(at-station).Magnitude
+			if ds<95 and d>=30 then options[#options+1]=at end
+		end
+	end
+	if #options==0 then
+		for _,route in ipairs(routes) do if flat(route.mid-pos).Magnitude>=35 then options[#options+1]=route.mid end end
+	end
 	if #options==0 then return end
-	local candidateCount=math.min(12,#options)
-	for _=1,8 do
-		local at=options[rng:NextInteger(1,candidateCount)]; local free=true
-		for _,n in pairs(npcs) do if (n.pos-at).Magnitude<7 then free=false; break end end
-		if free then local n=createNPC(at,nil,p,s.wanted,roleId); n.strafeSide=rng:NextInteger(0,1)==0 and -1 or 1; return end
+	local actual=posOf(p) -- used ONLY to avoid visible close-range spawning
+	local sector=rng:NextNumber(0,math.pi*2)
+	local reference=localResponse and pos+Vector3.new(math.cos(sector)*75,0,math.sin(sector)*75) or station
+	table.sort(options,function(a,b) return flat(a-reference).Magnitude<flat(b-reference).Magnitude end)
+	local candidateCount=math.min(24,#options)
+	for i=1,candidateCount do
+		local at=options[i]; local free=true
+		for _,n in pairs(npcs) do if (n.pos-at).Magnitude<8 then free=false; break end end
+		if actual and flat(at-actual).Magnitude<24 then free=false end
+		if actual and flat(at-actual).Magnitude<65 and lineClear(actual,at+Vector3.new(0,2.4,0),excludes(p,nil)) then free=false end
+		if free then
+			local n=createNPC(at,nil,p,s.wanted,roleId)
+			n.strafeSide=rng:NextInteger(0,1)==0 and -1 or 1; n.dir=unit(flat(pos-at)); return
+		end
 	end
 end
 local policeCarAttack={}
@@ -16239,12 +16338,12 @@ local function updatePoliceCars(spawnPass)
 			local boxed=driving and car:GetAttribute('PoliceBoxed')==true
 			if boxed and not s.policeBoxNotice then message(p,'VEHICLE BLOCKED! Press F to exit and fight or escape.'); s.policeBoxNotice=true
 			elseif not boxed then s.policeBoxNotice=false end
-			if s.wanted>0 and not s.raidRoom and not s.closing and h and s.policePhase~='search' then
+			if s.wanted>0 and not s.raidRoom and not s.closing and h then
 				-- Entering a car calls reinforcements on the next one-second update.
 				-- TrafficController validates actual seat occupancy and enforces the fleet limits.
 				if driving and not s.pursuitDriving then s.nextPoliceCar=now end
 				if (driving or s.wanted>=2) and now>=(s.nextPoliceCar or 0) then
-					s.nextPoliceCar=now+(driving and 2 or 7); bridge:Fire('Spawn',p,s.wanted)
+					s.nextPoliceCar=now+(s.policePhase=='search' and 8 or driving and 2 or 7); bridge:Fire('Spawn',p,s.wanted)
 				end
 				s.pursuitDriving=driving
 			else s.pursuitDriving=false end
