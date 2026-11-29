@@ -3165,8 +3165,9 @@ do
 		sceneControls.Size=UDim2.fromOffset(175,pauseScene.Visible and 88 or 48)
 		alertPanel.Visible=not not (eta or call or (j and j.interior))
 		if eta then local remaining=math.max(0,eta-(now-lastStateAt)); alertTitle.Text=remaining>20 and 'SECURITY RADIO CALL' or 'POLICE INBOUND'; alertTitle.TextColor3=palette.red; alertDetail.Text=string.format('ARRIVAL IN %.1f s',remaining)
-		elseif call then alertTitle.Text='SECURITY RADIO CALL'; alertTitle.TextColor3=palette.red; alertDetail.Text=string.format('STOP THE CALLER  /  %.1f s',math.max(0,call-(now-lastStateAt)))
-		elseif j and j.interior then alertTitle.Text=(state.wanted or 0)>0 and 'POLICE ON SITE' or 'SECURITY PATROL'; alertTitle.TextColor3=(state.wanted or 0)>0 and palette.red or palette.gold; alertDetail.Text='GUARDS REMAINING: '..tostring(j.securityAlive or 0)..(j.paused and '  /  TASK PAUSED' or '') end
+		elseif call then alertTitle.Text='SECURITY RADIO CALL'; alertTitle.TextColor3=palette.red; alertDetail.Text=string.format('STOP CALLER / %.1f s / %d LEFT',math.max(0,call-(now-lastStateAt)),j.securityAlive or 0)
+		elseif j and j.interior then local cleared=(j.securityAlive or 0)==0 and not j.radioSent
+			alertTitle.Text=(state.wanted or 0)>0 and 'POLICE ON SITE' or cleared and 'ALARM PREVENTED' or 'SECURITY PATROL'; alertTitle.TextColor3=(state.wanted or 0)>0 and palette.red or cleared and palette.green or palette.gold; alertDetail.Text='GUARDS: '..tostring(j.securityAlive or 0)..'/'..tostring(j.securityTotal or 0)..(j.paused and '  /  TASK PAUSED' or '') end
 		comfort.Visible=not not (j and j.id=='Taxi' and j.comfort~=nil and not jobUI.activityOpen and (state.wanted or 0)==0)
 		if comfort.Visible then
 			local v=math.clamp(j.comfort,0,100); fill.Size=UDim2.fromScale(v/100,1); fill.BackgroundColor3=v>70 and palette.green or v>35 and palette.gold or palette.red
@@ -14800,7 +14801,7 @@ do
 			hold=cp.hold,holdProgress=math.min(cp.hold,j.holdProgress or 0),raceTime=j.raceStarted and now-j.raceStarted or nil,
 			rivalTime=j.rivalTime,course=j.id=='Race' and j.course or nil,
 			timing=j.timingAt and math.max(0,j.timingAt-now) or nil,window=cp.mode=='challenge' and (j.timingWindow or .48) or nil,
-			circuit=not j.paused and j.lock or nil,pose=j.poseActive==true,activity=not j.paused and activitySnapshot(j.activity) or nil,paused=j.paused==true,frozen=s.sceneFreeze~=nil,interior=s.raidRoom~=nil,securityCall=j.callRemaining,policeETA=s.raidPoliceAt and math.max(0,s.raidPoliceAt-now) or nil,securityAlive=j.securityAlive,activityKind=cp.activity,comfort=j.id=='Taxi' and math.floor(j.comfort or 100) or nil,comfortAlert=(j.comfortAlertUntil or 0)>now and j.comfortAlert or nil,
+			circuit=not j.paused and j.lock or nil,pose=j.poseActive==true,activity=not j.paused and activitySnapshot(j.activity) or nil,paused=j.paused==true,frozen=s.sceneFreeze~=nil,interior=s.raidRoom~=nil,securityCall=j.callRemaining,policeETA=s.raidPoliceAt and math.max(0,s.raidPoliceAt-now) or nil,securityAlive=j.securityAlive,securityTotal=j.securityTotal,radioSent=j.radioCalled==true,activityKind=cp.activity,comfort=j.id=='Taxi' and math.floor(j.comfort or 100) or nil,comfortAlert=(j.comfortAlertUntil or 0)>now and j.comfortAlert or nil,
 			round=j.round or 0,rounds=cp.rounds,hits=j.hits or 0,escaped=j.escaped==true,alarmed=j.alarmed==true,
 			timingServer=j.timingAt and W:GetServerTimeNow()+j.timingAt-now or nil}
 	end
@@ -14911,6 +14912,7 @@ do
 			local target=origin; if kind~=origin.kind then target=nearestSite(kind,origin.position) end
 			if not target or not target.room then return message(p,'Raid location unavailable.') end
 			if target.room.active then return message(p,'Another raid is already active here.') end
+			if now<(target.room.restockAt or 0) then return message(p,'Security shift change - wait '..math.ceil(target.room.restockAt-now)..'s.') end
 			local at=target.position
 			distance+=(at-last).Magnitude; last=at
 			local entrance=checkpoint(target.room.entry,'Enter '..C.ShopNames[kind],'enter',math.max(7,target.room.d*.30),0); entrance.raidKind=kind; entrance.siteRoom=target.room; points[#points+1]=entrance
@@ -14921,7 +14923,7 @@ do
 				local cp=taskAt(Vector3.new(0,0,-12),nil,'Connect prototype circuit','lock'); cp.rounds=2
 				taskAt(Vector3.new(10,0,-8),'pickup','Extract prototype')
 			elseif raid=='arena' then
-				local cp=taskAt(Vector3.new(0,0,0),nil,'Defeat arena security','guard'); cp.kills=def.heat>=50 and 4 or 2
+				local cp=taskAt(Vector3.new(0,0,0),nil,'Defeat arena security','guard'); cp.kills=Jobs.guardProfile(kind)
 				taskAt(Vector3.new(0,0,-12),'pickup','Recover arena trophy')
 			elseif raid=='smash' then
 				taskAt(Vector3.new(-10,0,-9),'smash','Break the glowing display seals')
@@ -15796,15 +15798,36 @@ local function playerDamage(attacker,victim,damage,knockDir,knock,slow)
 end
 local function hitPolice(p,s,n,damage,knockDir,knock,slow)
 	if not npcs[n.model] or not n.police or n.flight or n.owner~=p then return false end
-	if n.security then damage=math.min(65,damage*.80); n.attacked=true end
+	if n.security then
+		-- Fixed, scoutable guard strength. Hits interrupt a radio transmission
+		-- briefly, with a cooldown so sustained laser ticks cannot freeze it forever.
+		n.attacked=true
+		local now=clock()
+		if n.callAt and now<n.callAt and now>=(n.radioInterruptAt or 0) then
+			n.radioInterruptAt=now+3; n.callAt+=1.5
+			if s.job then s.job.callRemaining=math.max(0,n.callAt-now) end
+		end
+	end
 	local actual=math.min(n.hp,damage)
-	n.hp=math.max(0,n.hp-damage); n.model:SetAttribute('Health',math.ceil(n.hp)); n.label.Text=(n.role and n.role.name or 'RECRUITER')..' '..math.ceil(n.hp)
+	n.hp=math.max(0,n.hp-damage); n.model:SetAttribute('Health',math.ceil(n.hp)); n.label.Text=(n.security and 'SECURITY' or n.role and n.role.name or 'RECRUITER')..' '..math.ceil(n.hp)
 	if p.Parent==Players then update:FireClient(p,'Hit',n.pos+Vector3.new(0,2.7*n.scale,0),actual,n.hp<=0) end
 	if slow then n.slowUntil=clock()+slow end
 	if n.hp<=0 then
 		if n.security then
-			if s.job then s.job.guardKills=(s.job.guardKills or 0)+1; s.job.securityAlive=math.max(0,(s.job.securityAlive or 1)-1); if n.callAt and not s.job.radioCalled then s.job.callRemaining=nil; for _,other in pairs(npcs) do if other~=n and other.room==n.room and other.security and other.callAt then s.job.callRemaining=math.min(s.job.callRemaining or math.huge,math.max(0,other.callAt-clock())) end end end end
-			destroyNPC(n); message(p,'SECURITY DISABLED'); send(p,s); return true
+			local j=s.job
+			if j then
+				j.guardKills=(j.guardKills or 0)+1; j.securityAlive=math.max(0,(j.securityAlive or 1)-1)
+				if n.callAt and not j.radioCalled then
+					j.radioCaller=nil; j.callRemaining=nil; j.radioReady=clock()+4
+				end
+			end
+			destroyNPC(n)
+			s.energy=math.min(100,s.energy+12)
+			if j and j.securityAlive==0 and not j.radioCalled then
+				j.radioCaller=nil; j.callRemaining=nil; message(p,'ALL SECURITY DISABLED - alarm prevented!')
+			elseif n.callAt and j and not j.radioCalled then message(p,'RADIO CALL INTERRUPTED - disable remaining security!')
+			else message(p,'SECURITY DISABLED') end
+			send(p,s); return true
 		end
 		if n.roomPolice then destroyNPC(n); s.energy=math.min(100,s.energy+9); send(p,s); return true end
 		if s.job and s.job.alarmed then s.job.guardKills=(s.job.guardKills or 0)+1; send(p,s) end
@@ -16336,31 +16359,61 @@ local function spawnCivilians(positions)
 		if not tooClose then local n=createNPC(pos,r,nil,1); n.routeT=(pos-r.a).Magnitude; n.routeSign=rng:NextNumber()<.5 and -1 or 1; civ=civ+1; made=made+1 end
 	end
 end
--- Interior guards use a bounded, separate patrol simulation. No automatic street heat on guard defeat.
+-- Each building has a fixed security roster based on its highest raid heat.
+-- The same guards exist before activation; no new reinforcements on raid start.
+function Jobs.guardProfile(kind)
+	local heat=0
+	for _,def in pairs(C.Jobs) do
+		if def.crime and def.site==kind then heat=math.max(heat,def.heat or 0) end
+	end
+	return heat>=50 and 4 or heat>=30 and 3 or 2, heat>=50 and 95 or heat>=30 and 80 or 65
+end
 function Jobs.clearRoomNPCs(p,room)
-	for _,n in pairs(npcs) do if n.owner==p and (n.security or n.roomPolice) and n.room==room then destroyNPC(n) end end
+	for _,n in pairs(npcs) do
+		if n.owner==p and n.room==room then
+			if n.roomPolice then destroyNPC(n)
+			elseif n.security then
+				n.owner=nil; n.callAt=nil; n.attacked=nil; n.radioInterruptAt=nil
+				n.model:SetAttribute('MoggPoliceTarget',nil); n.label.Text='SECURITY '..math.ceil(n.hp)
+				n.model:SetAttribute('RadioCalling',false)
+			end
+		end
+	end
+	room.restockAt=clock()+12
 end
 do
 	local function makeGuard(room,i,owner)
-		local side=i%2==0 and 1 or -1; local z=i<=2 and -room.d*.15 or -room.d*.28
+		local side=i%2==0 and 1 or -1
+		local z=i<=2 and -room.d*.15 or -room.d*.28
 		local x=side*math.min(5,room.w*.16)
 		local pos=room.cf:PointToWorldSpace(Vector3.new(x,0,z))
 		local n=createNPC(pos,nil,owner,1,'Recruiter',true)
-		n.security=true; n.room=room; n.model.Name='SECURITY'; n.model:SetAttribute('RaidSecurity',true)
-		n.label.Text='SECURITY'; n.patrol={Vector3.new(x,0,z),Vector3.new(x,0,-room.d*.27),Vector3.new(side*2,0,-room.d*.27),Vector3.new(side*2,0,room.d*.13),Vector3.new(x,0,room.d*.13)}; n.patrolIndex=2
+		n.security=true; n.room=room; n.guardSlot=i; n.model.Name='SECURITY'; n.model:SetAttribute('RaidSecurity',true)
+		local _,hp=Jobs.guardProfile(room.kind)
+		n.hp=hp; n.maxHp=hp; n.model:SetAttribute('Health',hp); n.model:SetAttribute('MaxHealth',hp)
+		n.label.Text='SECURITY '..hp; n.model:SetAttribute('RadioCalling',false)
+		n.patrol={Vector3.new(x,0,z),Vector3.new(x,0,-room.d*.27),Vector3.new(side*2,0,-room.d*.27),Vector3.new(side*2,0,room.d*.13),Vector3.new(x,0,room.d*.13)}; n.patrolIndex=i%#n.patrol+1
 		for _,name in ipairs({'Torso','ArmL','ArmR','Hair'}) do if n.pieces[name] then n.pieces[name].p.Color=Color3.fromRGB(39,44,55) end end
 		return n
 	end
+	local function roster(room)
+		local guards={}
+		for _,n in pairs(npcs) do if n.security and n.room==room then guards[n.guardSlot or 1]=n end end
+		return guards
+	end
+	local function ensureRoster(room)
+		local guards=roster(room)
+		local total=Jobs.guardProfile(room.kind)
+		for i=1,total do if not guards[i] then guards[i]=makeGuard(room,i,nil) end end
+		return guards,total
+	end
 	function Jobs.spawnRoomGuards(p,s,j,room)
-		local heat=C.Jobs[j.id].heat; local count=heat>=50 and 4 or heat>=30 and 3 or 2
-		local power=Bounty.power(s); local guards={}
-		for _,n in pairs(npcs) do if n.room==room and n.security and not n.owner then guards[#guards+1]=n end end
-		for i=1,count do
-			local n=guards[i] or makeGuard(room,i,p); n.owner=p; n.callAt=nil; n.attacked=nil
-			n.hp=math.floor(105+heat*.95+power*12); n.maxHp=n.hp
-			n.model:SetAttribute('MoggPoliceTarget',p.UserId); n.model:SetAttribute('Health',n.hp); n.model:SetAttribute('MaxHealth',n.hp); n.label.Text='SECURITY '..n.hp
+		local guards,total=ensureRoster(room)
+		for _,n in pairs(guards) do
+			n.owner=p; n.callAt=nil; n.attacked=nil; n.radioInterruptAt=nil
+			n.model:SetAttribute('MoggPoliceTarget',p.UserId); n.model:SetAttribute('RadioCalling',false)
 		end
-		j.securityAlive=count
+		j.securityAlive=total; j.securityTotal=total; j.radioCaller=nil; j.callRemaining=nil; j.radioReady=clock()+2
 	end
 	function Jobs.idleSecurity(dt)
 		local positions={}
@@ -16369,18 +16422,22 @@ do
 			local room=shop.room
 			if room and not room.active then
 				local near=false
-				for _,pos in ipairs(positions) do if (pos-room.center).Magnitude<65 then near=true; break end end
+				for _,pos in ipairs(positions) do if (pos-room.center).Magnitude<100 then near=true; break end end
 				if near then
-					local guard=nil
-					for _,n in pairs(npcs) do if n.security and n.room==room and not n.owner then guard=n; break end end
-					if not guard then guard=makeGuard(room,1,nil) end
-					local target=room.cf:PointToWorldSpace(guard.patrol[guard.patrolIndex]); local move=flat(target-guard.pos)
-					if move.Magnitude<.8 then guard.patrolIndex=guard.patrolIndex%#guard.patrol+1
-					else
-						local dir=move.Unit; local nextPos=guard.pos+dir*math.min(move.Magnitude,dt*3.5)
-						if lineClear(guard.pos+Vector3.new(0,2,0),nextPos+Vector3.new(0,2,0),{actors}) then guard.pos=nextPos; guard.dir=dir; pose(guard,clock()*6)
-						else guard.patrolIndex=guard.patrolIndex%#guard.patrol+1 end
+					local guards=roster(room)
+					if clock()>=(room.restockAt or 0) then guards=ensureRoster(room) end
+					for _,guard in pairs(guards) do
+						local target=room.cf:PointToWorldSpace(guard.patrol[guard.patrolIndex]); local move=flat(target-guard.pos)
+						if move.Magnitude<.8 then guard.patrolIndex=guard.patrolIndex%#guard.patrol+1
+						else
+							local dir=move.Unit; local nextPos=guard.pos+dir*math.min(move.Magnitude,dt*3.5)
+							if lineClear(guard.pos+Vector3.new(0,2,0),nextPos+Vector3.new(0,2,0),{actors}) then guard.pos=nextPos; guard.dir=dir; pose(guard,clock()*6)
+							else guard.patrolIndex=guard.patrolIndex%#guard.patrol+1 end
+						end
 					end
+				else
+					-- No one can inspect this room; release inactive NPCs to bound server load.
+					for _,guard in pairs(roster(room)) do destroyNPC(guard) end
 				end
 			end
 		end
@@ -16402,22 +16459,29 @@ function Jobs.securityStep(p,s,now,dt)
 	if not room or not j then return end
 	local _,h,r=rig(p); if not r then return end
 	local alive=0; local remaining=nil; local alerted=j.radioCalled==true
+	-- Only one guard operates the radio at a time. Others guard the room.
+	if j.radioCaller and not npcs[j.radioCaller.model] then j.radioCaller=nil; j.radioReady=now+4 end
 	for _,n in pairs(npcs) do if n.owner==p and n.room==room and (n.security or n.roomPolice) then
 		if n.security then alive+=1 end
 		local delta=flat(r.Position-n.pos); local d=delta.Magnitude
 		local inside=room.cf:PointToObjectSpace(r.Position); local restricted=math.abs(inside.X)<room.w/2 and inside.Z<0 and inside.Z>-room.d/2 and inside.Y<10
 		local sees=d<22 and (d<7 or unit(delta):Dot(unit(flat(n.dir)))>-.35) and lineClear(n.pos+Vector3.new(0,3,0),r.Position,excludes(p,nil))
 		if n.roomPolice and sees then Jobs.policeSight(p,s,r.Position,now,d<7) end
-		if n.security and not alerted and not n.callAt and ((restricted and sees) or n.attacked) then n.callAt=now+3.0; j.callRemaining=3.0; message(p,'SECURITY SPOTTED YOU - radio call in 3s!'); send(p,s) end
+		if n.security and not alerted and not j.radioCaller and now>=(j.radioReady or 0) and ((restricted and sees) or n.attacked) then
+			local duration=14+4*(j.securityTotal or 2)
+			n.callAt=now+duration; j.radioCaller=n; j.callRemaining=duration
+			n.model:SetAttribute('RadioCalling',true)
+			message(p,'SECURITY CALLING - stop the caller in '..duration..'s!'); send(p,s)
+		end
 		if n.callAt and not alerted then
 			remaining=math.min(remaining or math.huge,math.max(0,n.callAt-now))
 			n.label.Text='CALLING '..string.format('%.1fs',math.max(0,n.callAt-now))
 			if now>=n.callAt then
-				j.radioCalled=true; alerted=true; j.callRemaining=nil; s.raidPoliceAt=now+20; s.raidPoliceHeat=C.Jobs[j.id].heat
+				j.radioCalled=true; alerted=true; j.callRemaining=nil; j.radioCaller=nil; n.callAt=nil; n.model:SetAttribute('RadioCalling',false); s.raidPoliceAt=now+20; s.raidPoliceHeat=C.Jobs[j.id].heat
 				message(p,'RADIO CALL SENT - POLICE ETA 20s'); send(p,s)
 			end
 		else
-			local chasing=n.roomPolice or (n.security and alerted and sees)
+			local chasing=n.roomPolice or (n.security and sees and (alerted or n.attacked or (restricted and j.radioCaller~=nil)))
 			local target=chasing and r.Position or room.cf:PointToWorldSpace(n.patrol[n.patrolIndex])
 			local move=flat(target-n.pos)
 			if not chasing and move.Magnitude<1 then n.patrolIndex=n.patrolIndex%#n.patrol+1
@@ -16429,7 +16493,7 @@ function Jobs.securityStep(p,s,now,dt)
 			if chasing and d<6 and sees and now>=(n.attackAt or 0) then
 				n.attackAt=now+1.6; playerDamage(nil,p,n.roomPolice and 15 or 12,unit(delta),0,nil)
 			end
-			if n.security then n.label.Text='SECURITY '..math.ceil(n.hp) end
+			if n.security then n.label.Text='SECURITY '..math.ceil(n.hp); n.model:SetAttribute('RadioCalling',false) end
 		end
 	end end
 	j.securityAlive=alive; j.callRemaining=not alerted and remaining or nil
