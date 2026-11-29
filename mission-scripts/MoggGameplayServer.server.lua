@@ -1185,11 +1185,23 @@ do
 			motor.C0=CFrame.new(base.Position)*CFrame.Angles(math.rad(x),math.rad(y),math.rad(z))*base.Rotation
 		end end
 	end
-	local function posePulse(s,kind,now)
-		s.jobPoseKind=kind; s.jobPoseUntil=now+.65
+	local function posePulse(s,kind,now,duration)
+		s.jobPoseKind=kind; s.jobPoseUntil=now+(duration or .65)
 	end
 	-- Each activity is server-generated, with revision tokens and a deadline.
 	local activityNames={parcel='PARCEL SORT',cargo='CARGO LOAD',strength='WEIGHT SET',pose='LIVE DIRECTOR',photo='PHOTO FRAME',inspect='VALET DIAGNOSTIC',taxi='PASSENGER SERVICE',pickup='COLLECT LOOT',handoff='HANDOFF'}
+	local function packable(capacity,weights,index)
+		if index>#weights then return true end
+		local weight=weights[index]; local tried={}
+		for i,space in ipairs(capacity) do
+			if space>=weight and not tried[space] then
+				tried[space]=true; capacity[i]-=weight
+				local possible=packable(capacity,weights,index+1); capacity[i]+=weight
+				if possible then return true end
+			end
+		end
+		return false
+	end
 	local function activityRound(a,now)
 		a.rev+=1; a.readyAt=now+.40; a.phase=rng:NextNumber(0,math.pi*2); a.target=rng:NextNumber(.23,.77)
 		a.speed=rng:NextNumber(1.7,2.7); a.options={}
@@ -1205,11 +1217,10 @@ do
 			local codes={}; while #codes<3 do local code=tostring(rng:NextInteger(100,999)); if not table.find(codes,code) then codes[#codes+1]=code end end
 			a.options=codes; a.prompt='MATCH DELIVERY LABEL: '..codes[a.correct]
 		elseif a.kind=='cargo' then
-			local weight=rng:NextInteger(3,8)
-			local capacity={weight-1,weight,weight+rng:NextInteger(1,3)}
-			for i=3,2,-1 do local k=rng:NextInteger(1,i); capacity[i],capacity[k]=capacity[k],capacity[i] end
-			for i,v in ipairs(capacity) do a.options[i]=v..' KG FREE'; if v==weight then a.correct=i end end
-			a.prompt='Load '..weight..' kg: choose tightest fit'
+			local weight=a.weights[a.progress+1]; local remaining={}
+			for i=a.progress+2,#a.weights do remaining[#remaining+1]=tostring(a.weights[i]) end
+			for i,v in ipairs(a.capacity) do a.options[i]=string.char(64+i)..': '..v..' KG FREE' end
+			a.prompt='LOAD '..weight..' KG | Next: '..(#remaining>0 and table.concat(remaining,', ') or 'last parcel')
 		elseif a.kind=='inspect' then
 			a.options={'BRAKES','ENGINE','TIRES'}
 			a.prompt=({'PARK TEST: stopping power LOW','MOTOR TEST: torque LOW','GRIP TEST: tread LOW'})[a.correct]
@@ -1219,10 +1230,18 @@ do
 	end
 	local function makeActivity(j,cp)
 		local kind=cp.activity
-		local goal=kind=='strength' and 5 or kind=='pose' and 3 or kind=='cargo' and 3 or kind=='parcel' and 2 or kind=='photo' and 2 or kind=='inspect' and 2 or 1
-		local duration=kind=='strength' and 30 or kind=='photo' and 24 or kind=='pose' and 20 or kind=='cargo' and 24 or kind=='parcel' and 18 or kind=='inspect' and 18 or 16
+		local goal=kind=='strength' and 5 or kind=='pose' and 3 or kind=='cargo' and 6 or kind=='parcel' and 2 or kind=='photo' and 2 or kind=='inspect' and 2 or 1
+		local duration=kind=='strength' and 30 or kind=='photo' and 24 or kind=='pose' and 20 or kind=='cargo' and 40 or kind=='parcel' and 18 or kind=='inspect' and 18 or 16
 		local t=W:GetServerTimeNow()
 		local a={kind=kind,name=activityNames[kind],goal=goal,progress=0,misses=0,nonce=Http:GenerateGUID(false),rev=0,deadline=t+duration,pickup=j.index%2==1}
+		if kind=='cargo' then
+			a.capacity={}; a.weights={}
+			for i=1,3 do
+				local x=rng:NextInteger(2,7); local y=rng:NextInteger(2,7)
+				a.capacity[i]=x+y; a.weights[#a.weights+1]=x; a.weights[#a.weights+1]=y
+			end
+			for i=#a.weights,2,-1 do local k=rng:NextInteger(1,i); a.weights[i],a.weights[k]=a.weights[k],a.weights[i] end
+		end
 		activityRound(a,t); return a
 	end
 	local function activitySnapshot(a)
@@ -1242,6 +1261,16 @@ do
 		elseif carFor(h) or h.MoveDirection.Magnitude>.2 then return end
 		local choice=extra.choice; if a.options[choice]=='' or not a.options[choice] then return end
 		local hit=choice==a.correct
+		if a.kind=='pose' and now>a.readyAt+2.8 then return end
+		if a.kind=='cargo' then
+			local weight=a.weights[a.progress+1]; local free=a.capacity[choice]
+			hit=free>=weight
+			if hit then
+				local nextCap=table.clone(a.capacity); nextCap[choice]-=weight
+				hit=packable(nextCap,a.weights,a.progress+2)
+				if hit then a.capacity=nextCap end
+			end
+		end
 		if a.kind=='strength' or a.kind=='photo' then
 			local cursor=.5+.46*math.sin((now-a.readyAt)*a.speed+a.phase)
 			hit=hit and math.abs(cursor-a.target)<=(a.kind=='strength' and .20 or .15)
@@ -1251,8 +1280,14 @@ do
 			local animation=a.kind=='strength' and (choice==1 and 'liftL' or 'liftR') or a.kind=='pose' and ({'flex','hero','wave'})[choice] or a.kind=='photo' and 'photo' or a.kind=='cargo' and 'cargo' or a.kind=='pickup' and 'loot' or 'parcel'
 			if cp.mode~='carStop' then posePulse(s,animation,clock()) end
 			effect(a.kind=='photo' and 'JobPhoto' or a.kind=='strength' and 'JobFitness' or a.kind=='pose' and 'JobPose' or 'JobCheckpoint',pos,pos,1,p.UserId)
-			if a.progress>=a.goal then a.done=true; a.rev+=1; a.readyAt=now+.8; message(p,a.name..' COMPLETE!'); send(p,s); return end
+			if a.progress>=a.goal then
+				a.done=true; a.rev+=1; a.readyAt=now+.8
+				if a.kind=='strength' then posePulse(s,'flex',clock(),1.45); a.readyAt=now+1.55; effect('JobPose',pos,pos,1,p.UserId)
+				elseif a.kind=='pose' then posePulse(s,animation,clock(),1.15); a.readyAt=now+1.25 end
+				message(p,a.name..' COMPLETE!'); send(p,s); return
+			end
 			activityRound(a,now); a.readyAt=now+.75
+			if a.kind=='pose' then posePulse(s,animation,clock(),.9); a.readyAt=now+1.0 end
 		else
 			a.misses+=1; j.activityMisses=(j.activityMisses or 0)+1; a.rev+=1; a.readyAt=now+.65
 			effect('JobMiss',pos,pos,1,p.UserId); message(p,'TRY AGAIN - watch the prompt!')
@@ -1310,7 +1345,7 @@ do
 		local j=s.job; if not j then return nil end
 		local cp=j.points[j.index]; if not cp then return nil end
 		return {id=j.id,name=C.Jobs[j.id].name,objective=cp.name,position=cp.position,mode=cp.mode,
-			index=j.index,total=#j.points,remaining=math.max(0,math.ceil(j.deadline-now)),
+			index=j.index,total=#j.points,radius=cp.radius,sprint=cp.sprint==true,remaining=math.max(0,math.ceil(j.deadline-now)),
 			hold=cp.hold,holdProgress=math.min(cp.hold,j.holdProgress or 0),raceTime=j.raceStarted and now-j.raceStarted or nil,
 			rivalTime=j.rivalTime,course=j.id=='Race' and j.course or nil,
 			timing=j.timingAt and math.max(0,j.timingAt-now) or nil,window=cp.mode=='challenge' and (j.timingWindow or .48) or nil,
@@ -1432,6 +1467,28 @@ do
 			returnOrigin('Escape police, then deliver loot','escape',3)
 		end
 		if #points==0 then return end
+		if id=='Fitness' then
+			-- Choose real sidewalk samples rather than placing sprint gates in buildings.
+			local expanded={}; local previous=origin.position
+			for index,cp in ipairs(points) do
+				if index<#points then
+					local candidates={}
+					for _,route in ipairs(routes) do
+						local q=route.mid; local d=(q-cp.position).Magnitude
+						if d>=15 and d<=36 and (q-previous).Magnitude>14 and math.abs(q.Y-cp.position.Y)<2.5 then candidates[#candidates+1]=q end
+					end
+					for attempt=1,math.min(8,#candidates) do
+						local q=table.remove(candidates,rng:NextInteger(1,#candidates)); local offset=Vector3.new(0,2.4,0)
+						if lineClear(q+offset,cp.position+offset,{actors,lootRoot,stations}) then
+							local gate=checkpoint(q,'Sprint gate - keep moving','run',5,0); gate.sprint=true; expanded[#expanded+1]=gate
+							distance+=math.max(0,(q-previous).Magnitude+(cp.position-q).Magnitude-(cp.position-previous).Magnitude); previous=q; break
+						end
+					end
+				end
+				expanded[#expanded+1]=cp; previous=cp.position
+			end
+			points=expanded
+		end
 		-- Replace passive waits with active destination tasks. Race and circuit rules stay intact.
 		for index,cp in ipairs(points) do
 			local final=index==#points
@@ -1557,7 +1614,7 @@ do
 		end
 		if cp.mode=='escape' then allowed=allowed and j.escaped==true and s.wanted==0 end
 		if cp.mode=='challenge' or (cp.activity and cp.mode~='carStop') then allowed=allowed and h.MoveDirection.Magnitude<.15 and moved/dt<4 end
-		if cp.mode=='run' then allowed=allowed and h.MoveDirection.Magnitude>.2 and flat(r.AssemblyLinearVelocity).Magnitude>=7 end
+		if cp.mode=='run' then allowed=allowed and h.MoveDirection.Magnitude>.2 and flat(r.AssemblyLinearVelocity).Magnitude>=(cp.sprint and 10 or 7) end
 		j.poseActive=allowed and (cp.mode=='challenge' or cp.mode=='pose' or cp.mode=='lock' or cp.mode=='loot' or cp.activity~=nil)
 		if j.activity and not j.activity.done and W:GetServerTimeNow()>=j.activity.deadline then Jobs.cancel(p,s,'Job failed: activity time expired.'); return end
 		-- The timer continues even when a player walks away. No free rerolls.
@@ -1571,7 +1628,13 @@ do
 		end
 		if cp.activity then
 			if not j.activity then j.activity=makeActivity(j,cp); send(p,s); return end
-			if not j.activity.done or W:GetServerTimeNow()<j.activity.readyAt then return end
+			local a=j.activity; local serverNow=W:GetServerTimeNow()
+			if a.kind=='pose' and not a.done and serverNow>a.readyAt+2.8 then
+				a.misses+=1; j.activityMisses=(j.activityMisses or 0)+1
+				if a.misses>=5 then Jobs.cancel(p,s,'Job failed: director ended the shoot.'); return end
+				activityRound(a,serverNow); a.readyAt=serverNow+.65; effect('JobMiss',pos,pos,1,p.UserId); send(p,s); return
+			end
+			if not a.done or serverNow<a.readyAt then return end
 		elseif cp.mode=='challenge' then
 			if j.timingAt and now>j.timingAt+(j.timingWindow or .48) then
 				j.round=j.round+1; j.timingAt=nil; j.nextTiming=now+1.5; message(p,'MISSED TIMING'); send(p,s)
@@ -1601,6 +1664,7 @@ do
 			if travelTime<math.max(2,j.distance/85) then return end
 			effect('JobComplete',pos,pos,1,p.UserId); finish(p,s,j,now); return
 		end
+		if cp.sprint then j.activityHits=(j.activityHits or 0)+1; effect('JobFitness',pos,pos,1,p.UserId) end
 		effect(cp.mode=='pose' and (j.id=='Strength' and 'JobFitness' or 'JobPose') or cp.mode=='carStop' and 'JobCar' or cp.mode=='run' and 'JobFitness' or cp.mode=='loot' and 'JobLoot' or (j.id=='Delivery' or j.id=='Courier' or j.id=='Cargo') and 'JobDelivery' or 'JobCheckpoint',pos,pos,1,p.UserId)
 		if cp.loot then
 			j.alarmed=true; j.escaped=false; j.deadline=now+300
