@@ -880,11 +880,15 @@ do
 	local customerTag=new('BillboardGui',{Size=UDim2.fromOffset(130,24),StudsOffsetWorldSpace=Vector3.new(0,1.1,0),AlwaysOnTop=true,MaxDistance=85,Enabled=false},head)
 	local customerLabel=label(customerTag,'TAXI CUSTOMER',UDim2.new(),UDim2.fromScale(1,1),Enum.Font.GothamBold,palette.gold,Enum.TextXAlignment.Center); customerLabel.TextSize=13; customerLabel.TextStrokeTransparency=.15
 	local function drawCustomer(j)
-		local visible=j and j.id=='Taxi' and j.index%2==1 and typeof(j.position)=='Vector3'; customerTag.Enabled=not not visible
-		-- Offset the purely decorative marker from the center of the stopping circle.
+		local waiting=j and j.id=='Taxi' and j.index%2==1 and typeof(j.position)=='Vector3'; customerTag.Enabled=not not waiting
+		local _,h=rig(); local seat=h and h.SeatPart; local car=seat and seat.Parent
+		local passenger=j and j.id=='Taxi' and j.index%2==0 and car and car:IsA('Model') and car.PrimaryPart and car:GetAttribute('MoggVehicle')
 		for _,v in ipairs(customerParts) do
-			v.p.Transparency=visible and 0 or 1
-			if visible then v.p.CFrame=CFrame.new(j.position+Vector3.new(0,0,7))*v.offset end
+			v.p.Transparency=(waiting or passenger) and 0 or 1
+			if waiting then v.p.CFrame=CFrame.new(j.position+Vector3.new(0,0,7))*v.offset
+			elseif passenger then
+				local body=car.PrimaryPart; local relative=v.offset.Position; v.p.CFrame=body.CFrame*CFrame.new(1.05,math.max(.25,relative.Y*.62-.95),.65)*CFrame.new(relative.X*.65,0,relative.Z)
+			end
 		end
 	end
 	function jobUI.render(now,driving)
@@ -1331,7 +1335,7 @@ end
 do
 	local cached={}
 	local function roleOf(m)
-		local n=m.Name:lower():gsub('[ _]',''); local child=m.Part1; local cn=child and child.Name:lower():gsub('[ _]','') or ''
+		local n=m.Name:lower():gsub('[ _]',''); local child=m:IsA('AnimationConstraint') and m.Attachment1 and m.Attachment1.Parent or m.Part1; local cn=child and child.Name:lower():gsub('[ _]','') or ''
 		local side=(n:find('left') or cn:find('left')) and -1 or 1
 		local role=n:find('shoulder') and 'shoulder' or n:find('elbow') and 'elbow' or n=='neck' and 'neck' or n=='waist' and 'waist' or nil
 		if not role then
@@ -1359,7 +1363,7 @@ do
 			elseif kind=='workout' then x=-18 elseif kind=='wave' then x=side==1 and -65 or -12 elseif kind=='hero' or kind=='model' then x=-48 else x=-35 end
 		elseif role=='neck' then x=kind=='lock' and -16 or 5; y=kind=='model' and 12 or 0
 		elseif role=='waist' then x=kind=='lock' and -9 or 3; y=kind=='model' and 15 or 0 end
-		return CFrame.Angles(math.rad(x),math.rad(y),math.rad(z))
+		return CFrame.Angles(math.rad(-x),math.rad(y),math.rad(z))
 	end
 	Run.PreSimulation:Connect(function()
 		local cam=W.CurrentCamera; local t=W:GetServerTimeNow()
@@ -1372,10 +1376,11 @@ do
 					for _,m in ipairs(char:GetDescendants()) do
 						if m:IsA('Motor6D') or m:IsA('AnimationConstraint') then local role,side=roleOf(m); if role then cache.joints[#cache.joints+1]={m=m,role=role,side=side} end end
 					end
+					if other==player and not cache.reported and #cache.joints>0 then cache.reported=true; print('[Mogg 1.9] Animated avatar joints:',#cache.joints,cache.joints[1].m.ClassName) end
 				end
 				local start=char:GetAttribute('MoggPoseStart') or t; local duration=char:GetAttribute('MoggPoseDuration') or 0; local progress=duration>0 and math.clamp((t-start)/duration,0,1) or 0
 				local hum=char:FindFirstChildOfClass('Humanoid'); local r6=hum and hum.RigType==Enum.HumanoidRigType.R6
-				for _,v in ipairs(cache.joints) do local m=v.m; if m.Parent then local rotation=m.C0.Rotation; m.Transform=rotation:Inverse()*angles(kind,v.role,v.side,t,progress,r6)*rotation end end
+				for _,v in ipairs(cache.joints) do local m=v.m; if m.Parent then local jointFrame=m:IsA('AnimationConstraint') and m.Attachment0 and m.Attachment0.CFrame or m.C0; local rotation=jointFrame.Rotation; m.Transform=rotation:Inverse()*angles(kind,v.role,v.side,t,progress,r6)*rotation end end
 			elseif cache then
 				for _,v in ipairs(cache.joints) do if v.m.Parent then v.m.Transform=CFrame.identity end end; cached[other]=nil
 			end
@@ -1391,6 +1396,7 @@ do
 		local h=frame(overlay,UDim2.new(v[1],v[3]<0 and -43 or 0,v[2],0),UDim2.fromOffset(43,2),borderColor); h.ZIndex=21
 		local bar=frame(overlay,UDim2.new(v[1],0,v[2],v[4]<0 and -35 or 0),UDim2.fromOffset(2,35),borderColor); bar.ZIndex=21
 	end
+	local focusMark=label(overlay,'┌     ┐\n\n└     ┘',UDim2.new(.5,-48,.42,-30),UDim2.fromOffset(96,60),Enum.Font.GothamMedium,borderColor,Enum.TextXAlignment.Center); focusMark.TextSize=17; focusMark.ZIndex=21; focusMark.TextTransparency=.28
 	local top=label(overlay,'',UDim2.new(.5,-190,.08,0),UDim2.fromOffset(380,30),Enum.Font.GothamBold,borderColor,Enum.TextXAlignment.Center); top.TextSize=17; top.ZIndex=21; top.TextStrokeTransparency=.3
 	local sub=label(overlay,'',UDim2.new(.5,-190,.13,0),UDim2.fromOffset(380,21),Enum.Font.GothamMedium,borderColor,Enum.TextXAlignment.Center); sub.TextSize=12; sub.ZIndex=21; sub.TextStrokeTransparency=.4
 	local comfort=frame(gui,UDim2.new(.5,0,0,56),UDim2.fromOffset(300,64),palette.base); comfort.AnchorPoint=Vector2.new(.5,0); comfort.Visible=false; line(comfort,palette.gold)
@@ -1403,6 +1409,7 @@ do
 		if previous then
 			local camera=previous.camera
 			if camera and camera.Parent then camera.CameraType=previous.kind; camera.FieldOfView=previous.fov; if previous.subject and previous.subject.Parent then camera.CameraSubject=previous.subject else local _,h=rig(); if h then camera.CameraSubject=h end end end
+			if previous.hum and previous.hum.Parent then previous.hum.AutoRotate=previous.auto end
 			previous=nil
 		end
 		overlay.Visible=false; jobUI.cinematic=false
@@ -1418,16 +1425,20 @@ do
 		local kind=jobUI.timingOpen and 'model' or jobUI.activityOpen and a and a.kind or nil
 		local active=kind and kind~='taxi' and kind~='inspect' and not driving and h and h.Health>0 and r and cam and now>=captureUntil and (state.wanted or 0)==0
 		if not active then restore(); return end
-		if not previous or previous.camera~=cam then restore(); previous={camera=cam,kind=cam.CameraType,fov=cam.FieldOfView,subject=cam.CameraSubject}; cam.CameraType=Enum.CameraType.Scriptable end
+		if not previous or previous.camera~=cam then restore(); previous={camera=cam,kind=cam.CameraType,fov=cam.FieldOfView,subject=cam.CameraSubject,hum=h,auto=h.AutoRotate}; cam.CameraType=Enum.CameraType.Scriptable; h.AutoRotate=false end
 		jobUI.cinematic=true
 		local photo=kind=='photo' or kind=='model'; local performance=kind=='pose' or kind=='strength'
 		local front=r.CFrame.LookVector; local right=r.CFrame.RightVector
 		local focus=r.Position+Vector3.new(0,photo and 1.8 or .65,0)
-		local desired=r.Position+front*(photo and 15 or performance and 12 or 10)+right*(kind=='strength' and 4 or photo and 0 or 2)+Vector3.new(0,photo and -1.4 or performance and .4 or 2,0)
+		local desired=r.Position+front*(photo and 17 or performance and 12 or 10)+right*(kind=='strength' and 4 or photo and 0 or 2)+Vector3.new(0,photo and -1.4 or performance and .4 or 2,0)
 		local params=RaycastParams.new(); params.FilterType=Enum.RaycastFilterType.Exclude; params.FilterDescendantsInstances={char,fxRoot}; params.RespectCanCollide=true; params.IgnoreWater=true
 		local hit=W:Raycast(focus,desired-focus,params); if hit then desired=hit.Position+(focus-hit.Position).Unit*.7 end
+		if (desired-focus).Magnitude<2 then desired=focus+front*3 end
 		local target=CFrame.lookAt(desired,focus); cam.CFrame=cam.CFrame:Lerp(target,1-math.exp(-math.clamp(dt,0,.1)*12)); cam.FieldOfView=cam.FieldOfView+((photo and 58 or 49)-cam.FieldOfView)*math.min(1,dt*9)
-		overlay.Visible=photo or kind=='pose'; top.Text=photo and '● REC     DIGITAL CAMERA     HD' or '● ON AIR     COMMERCIAL SHOOT'; sub.Text=photo and 'AF  •  AUTO  •  1/250  •  F2.8' or 'DIRECTOR  /  LIVE PERFORMANCE'
+		overlay.Visible=photo or kind=='pose'; focusMark.Visible=photo
+		top.Text=photo and '● REC     DIGITAL CAMERA     HD' or '● ON AIR     COMMERCIAL SHOOT'
+		local t=W:GetServerTimeNow(); local focused=kind=='model' and j.timingServer and t>=j.timingServer and t<=j.timingServer+(j.window or .4) or kind=='photo' and a and t>=a.readyAt and math.abs(.5+.46*math.sin((t-a.readyAt)*a.speed+a.phase)-a.target)<=.15
+		focusMark.TextColor3=focused and palette.green or borderColor; sub.Text=photo and ((focused and 'AF LOCK' or 'AF SEARCH')..'  •  1/250  •  F2.8') or 'DIRECTOR  /  LIVE PERFORMANCE'
 	end
 	player.CharacterAdded:Connect(restore); gui.Destroying:Connect(restore)
 end
@@ -1441,7 +1452,7 @@ Run.RenderStepped:Connect(function(dt)
 	if driving and (menuKind=='Inventory' or menuKind=='Abilities') then closeMenu() end
 	if capture.Visible and now>=captureUntil then capture.Visible=false end
 	hotbar.Visible=not driving and not jobUI.circuitOpen and not jobUI.activityOpen and not jobUI.timingOpen and not capture.Visible; crosshair.Visible=not driving and not menuKind and not jobUI.circuitOpen and not jobUI.activityOpen and not jobUI.timingOpen and not capture.Visible and state~=nil
-	if holding and (not r or not h or h.Health<=0 or driving or menuKind or jobUI.circuitOpen or jobUI.activityOpen or capture.Visible) then stopHolding() end
+	if holding and (not r or not h or h.Health<=0 or driving or menuKind or jobUI.circuitOpen or jobUI.activityOpen or jobUI.timingOpen or capture.Visible) then stopHolding() end
 	if crosshair.Visible then
 		local cam=W.CurrentCamera; if cam then local vp=cam.ViewportSize; local cursor=UIS.MouseEnabled and UIS.MouseBehavior==Enum.MouseBehavior.Default and UIS:GetMouseLocation() or Vector2.new(vp.X*.5,vp.Y*.5); crosshair.Position=UDim2.fromOffset(cursor.X,cursor.Y) end
 	end
