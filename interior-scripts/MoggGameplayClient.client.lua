@@ -1228,7 +1228,7 @@ local function damageNumber(pos,damage,defeated)
 end
 update.OnClientEvent:Connect(function(kind,a,b,c,d,e)
 	if kind=='State' and type(a)=='table' then
-		if jobUI.restoreCamera and (not a.job or a.job.paused or (state and state.job and (state.job.id~=a.job.id or state.job.index~=a.job.index))) then jobUI.restoreCamera() end
+		if jobUI.restoreCamera and (not a.job or a.job.paused or (state and state.job and (state.job.id~=a.job.id or state.job.index~=a.job.index or (state.job.frozen and not a.job.frozen)))) then jobUI.restoreCamera() end
 		state=a; lastStateAt=os.clock(); combatPerks=C.Perks(state)
 		for _,ability in ipairs(C.Abilities) do combatStats[ability.id]=C.AbilityStats(state,ability.id) end
 		for id,remaining in pairs(state.cooldowns or {}) do if type(remaining)=='number' then localCooldown[id]=math.max(localCooldown[id] or 0,lastStateAt+remaining) end end
@@ -1456,7 +1456,7 @@ do
 		pauseScene.Visible=not not (j and j.interior and (j.frozen or j.paused)); pauseScene.Text=j and j.paused and 'RESUME TASK' or 'Q / FIGHT'
 		sceneControls.Size=UDim2.fromOffset(175,pauseScene.Visible and 88 or 48)
 		alertPanel.Visible=not not (eta or call or (j and j.interior))
-		if eta then alertTitle.Text='POLICE INBOUND'; alertTitle.TextColor3=palette.red; alertDetail.Text=string.format('ARRIVAL IN %.1f s',math.max(0,eta-(now-lastStateAt)))
+		if eta then local remaining=math.max(0,eta-(now-lastStateAt)); alertTitle.Text=remaining>20 and 'SECURITY RADIO CALL' or 'POLICE INBOUND'; alertTitle.TextColor3=palette.red; alertDetail.Text=string.format('ARRIVAL IN %.1f s',remaining)
 		elseif call then alertTitle.Text='SECURITY RADIO CALL'; alertTitle.TextColor3=palette.red; alertDetail.Text=string.format('DISABLE THE CALLER  /  %.1f s',math.max(0,call-(now-lastStateAt)))
 		elseif j and j.interior then alertTitle.Text=(state.wanted or 0)>0 and 'POLICE ON SITE' or 'SECURITY PATROL'; alertTitle.TextColor3=(state.wanted or 0)>0 and palette.red or palette.gold; alertDetail.Text='GUARDS REMAINING: '..tostring(j.securityAlive or 0)..(j.paused and '  /  TASK PAUSED' or '') end
 		comfort.Visible=not not (j and j.id=='Taxi' and j.comfort~=nil and not jobUI.activityOpen and (state.wanted or 0)==0)
@@ -1480,6 +1480,7 @@ do
 		local kind=jobUI.timingOpen and 'model' or jobUI.activityOpen and a and a.kind or jobUI.circuitOpen and 'lock' or j and j.frozen and 'hold' or nil
 		local parked=driving and kind and h and h.SeatPart and h.SeatPart.Parent.PrimaryPart
 		local active=kind and j and not j.paused and (not driving or parked) and h and h.Health>0 and r and cam and now>=captureUntil and ((state.wanted or 0)==0 or j.interior or j.frozen)
+		if j and j.mode=='carStop' and not driving then active=false end
 		if parked and math.abs(tonumber(h.SeatPart.Parent:GetAttribute('Speed')) or 999)>5 then active=false end
 		if not active then restore(); return end
 		if not previous or previous.camera~=cam then restore(); previous={camera=cam,kind=cam.CameraType,fov=cam.FieldOfView,subject=cam.CameraSubject}; player:SetAttribute('MoggMissionCamera',true) end
