@@ -1132,8 +1132,15 @@ do
 	function Jobs.leaveRoom(p,s,returnOutside)
 		local room=s.raidRoom; if not room then return end
 		Jobs.release(p,s); s.raidRoom=nil; Jobs.rooms[room.slot]=nil
-		if Jobs.clearRoomNPCs then Jobs.clearRoomNPCs(p,room) end
 		local _,h,r=rig(p)
+		-- A surviving caller still completes its radio call if the raider leaves.
+		local j=s.job
+		if returnOutside and r and j and not j.radioCalled and not s.raidPoliceAt then
+			local earliest=nil
+			for _,n in pairs(npcs) do if n.room==room and n.security and n.callAt and n.hp>0 then earliest=math.min(earliest or math.huge,n.callAt) end end
+			if earliest then j.radioCalled=true; s.raidPoliceAt=math.max(clock(),earliest)+20; s.raidPoliceHeat=C.Jobs[j.id].heat; message(p,'Security is still calling - police response pending.') end
+		end
+		if Jobs.clearRoomNPCs then Jobs.clearRoomNPCs(p,room) end
 		if returnOutside and r and (r.Position-room.center).Magnitude<80 then
 			local at=room.outside+Vector3.new(0,math.max(3,h.HipHeight+r.Size.Y/2),0)
 			r.CFrame=CFrame.lookAt(at,at+room.face); r.AssemblyLinearVelocity=Vector3.zero
@@ -2137,7 +2144,7 @@ local function hitPolice(p,s,n,damage,knockDir,knock,slow)
 	if slow then n.slowUntil=clock()+slow end
 	if n.hp<=0 then
 		if n.security then
-			if s.job then s.job.guardKills=(s.job.guardKills or 0)+1; s.job.securityAlive=math.max(0,(s.job.securityAlive or 1)-1); if n.callAt and not s.job.radioCalled then s.job.callRemaining=nil end end
+			if s.job then s.job.guardKills=(s.job.guardKills or 0)+1; s.job.securityAlive=math.max(0,(s.job.securityAlive or 1)-1); if n.callAt and not s.job.radioCalled then s.job.callRemaining=nil; for _,other in pairs(npcs) do if other~=n and other.room==n.room and other.security and other.callAt then s.job.callRemaining=math.min(s.job.callRemaining or math.huge,math.max(0,other.callAt-clock())) end end end end
 			destroyNPC(n); message(p,'SECURITY DISABLED'); send(p,s); return true
 		end
 		if n.roomPolice then destroyNPC(n); s.energy=math.min(100,s.energy+9); send(p,s); return true end
@@ -2614,6 +2621,7 @@ function Jobs.securityStep(p,s,now,dt)
 		local heat=s.raidPoliceHeat or 30; s.raidPoliceAt=nil; s.raidPoliceHeat=nil
 		if j and C.Jobs[j.id].crime then j.alarmed=true; j.escaped=false end
 		Jobs.alarm(p,s,math.max(20,heat))
+		if j and C.Jobs[j.id].crime and not room then s.pursuitEnd=math.min(s.pursuitEnd,now+40); j.deadline=math.max(j.deadline,now+40+math.max(25,math.ceil(j.distance/28)+15)) end
 		if j and j.lootTaken and not s.bounty then Bounty.begin(p,s,j,now) end
 		if room then
 			for i=1,2 do local n=createNPC(room.center+Vector3.new(i==1 and -5 or 5,0,15),nil,p,math.max(1,s.wanted),'Recruiter'); n.roomPolice=true; n.room=room; n.label.Text='POLICE RESPONSE' end
@@ -2627,12 +2635,12 @@ function Jobs.securityStep(p,s,now,dt)
 		if n.security then alive+=1 end
 		local delta=flat(r.Position-n.pos); local d=delta.Magnitude
 		local sees=d<19 and (d<6 or unit(delta):Dot(unit(flat(n.dir)))>-.15) and lineClear(n.pos+Vector3.new(0,3,0),r.Position,excludes(p,nil))
-		if n.security and not alerted and not n.callAt and sees then n.callAt=now+3.5; message(p,'SECURITY SPOTTED YOU - radio call in 3.5s!') end
+		if n.security and not alerted and not n.callAt and sees then n.callAt=now+3.5; j.callRemaining=3.5; message(p,'SECURITY SPOTTED YOU - radio call in 3.5s!'); send(p,s) end
 		if n.callAt and not alerted then
 			remaining=math.min(remaining or math.huge,math.max(0,n.callAt-now))
 			n.label.Text='CALLING '..string.format('%.1fs',math.max(0,n.callAt-now))
 			if now>=n.callAt then
-				j.radioCalled=true; alerted=true; s.raidPoliceAt=now+20; s.raidPoliceHeat=C.Jobs[j.id].heat
+				j.radioCalled=true; alerted=true; j.callRemaining=nil; s.raidPoliceAt=now+20; s.raidPoliceHeat=C.Jobs[j.id].heat
 				message(p,'RADIO CALL SENT - POLICE ETA 20s'); send(p,s)
 			end
 		else
