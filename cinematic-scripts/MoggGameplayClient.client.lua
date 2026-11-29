@@ -713,7 +713,9 @@ do
 			elseif a.kind=='photo' then display='◉  SHUTTER'
 			elseif a.kind=='tune' then display='∿  SYNC'
 			elseif a.kind=='smash' then display='▣ '..display
-			elseif a.kind=='pose' then display=({'FLEX  •  POWER','HERO  •  FRAME','WAVE  •  STYLE'})[i] end
+			elseif a.kind=='pose' then display=({'FLEX  •  POWER','HERO  •  FRAME','WAVE  •  STYLE'})[i]
+			elseif a.kind=='inspect' then display=({'◉  BRAKES','∿  ENGINE','◎  TIRES'})[i]
+			elseif a.kind=='parcel' then display='▥  '..display end
 			b.Text=option and ('['..i..'] '..display) or ''
 			b.BackgroundColor3=not ready and palette.line or a.correctDisplay==i and theme[1]:Lerp(palette.base,.35) or theme[1]:Lerp(palette.base,.76)
 			meters[i].bar.Visible=a.kind=='cargo' and a.capacity~=nil
@@ -915,7 +917,7 @@ do
 		end
 		heading.Text=j.name; clockText.Text=timeText(j.remaining-(now-lastStateAt))
 		objective.Text=string.format('%d/%d  %s',j.index,j.total,j.objective)
-		if j.mode=='challenge' then objective.Text=objective.Text..'  '..(j.round or 0)..'/'..(j.rounds or 0) elseif j.mode=='lock' then objective.Text=objective.Text..'  '..(j.round or 0)..'/'..(j.rounds or 0) elseif j.mode=='escape' and not j.escaped then objective.Text='LOOT UNSECURED - ESCAPE POLICE FIRST' end
+		if j.mode=='challenge' then objective.Text=objective.Text..'  '..(j.round or 0)..'/'..(j.rounds or 0) elseif j.mode=='lock' then objective.Text=objective.Text..'  '..(j.round or 0)..'/'..(j.rounds or 0) elseif (j.mode=='escape' or j.requiresEscape) and not j.escaped then objective.Text='LOOT UNSECURED - ESCAPE POLICE FIRST' end
 		anchor.Position=j.position+Vector3.new(0,5,0)
 		local diameter=j.mode=='run' and (j.radius or 10)*2 or j.mode=='race' and 22 or j.mode=='carStop' and (j.radius or 10)*2 or j.mode=='loot' and 14 or 17
 		ring.Size=Vector3.new(.14,diameter,diameter); ring.CFrame=CFrame.new(j.position+Vector3.new(0,.15,0))*CFrame.Angles(0,0,math.pi/2)
@@ -1404,6 +1406,13 @@ do
 	local ct=frame(comfort,UDim2.fromOffset(12,27),UDim2.fromOffset(276,11),palette.line); local fill=frame(ct,UDim2.new(),UDim2.fromScale(1,1),palette.green)
 	local alert=label(comfort,'',UDim2.fromOffset(10,40),UDim2.fromOffset(280,18),Enum.Font.GothamMedium,palette.text,Enum.TextXAlignment.Center); alert.TextSize=12
 	scalable(comfort,660,550)
+	local runHud=frame(gui,UDim2.new(.5,0,1,-18),UDim2.fromOffset(390,76),palette.base)
+	runHud.AnchorPoint=Vector2.new(.5,1); runHud.Visible=false; line(runHud,palette.teal)
+	local runTitle=label(runHud,'',UDim2.fromOffset(10,4),UDim2.fromOffset(370,23),Enum.Font.GothamBlack,palette.teal,Enum.TextXAlignment.Center); runTitle.TextSize=16
+	local runTrack=frame(runHud,UDim2.fromOffset(12,32),UDim2.fromOffset(366,8),palette.line)
+	local runFill=frame(runTrack,UDim2.new(),UDim2.fromScale(0,1),palette.teal)
+	local runText=label(runHud,'',UDim2.fromOffset(10,45),UDim2.fromOffset(370,22),Enum.Font.GothamBold,palette.text,Enum.TextXAlignment.Center); runText.TextSize=13
+	scalable(runHud,660,550)
 	local previous=nil
 	local function restore()
 		if previous then
@@ -1422,8 +1431,22 @@ do
 			comfortTitle.Text='PASSENGER COMFORT  '..v..'%'; alert.Text=j.comfortAlert or (j.index%2==0 and 'Smooth driving earns a tip' or 'Find your next passenger'); alert.TextColor3=j.comfortAlert and palette.red or palette.text
 		end
 		local char,h,r=rig(); local cam=W.CurrentCamera
+		runHud.Visible=not not (j and (j.mode=='race' or j.mode=='run') and not jobUI.activityOpen and (state.wanted or 0)==0)
+		jobUI.routeHud=runHud.Visible
+		if runHud.Visible then
+			if j.mode=='race' then
+				local remaining=j.rivalTime and math.max(0,j.rivalTime-(j.raceTime or 0)-(now-lastStateAt)) or nil
+				runTitle.Text='CITY GRAND PRIX  •  '..j.index..'/'..j.total; runFill.Size=UDim2.fromScale((j.index-1)/math.max(1,j.total-1),1)
+				runText.Text=remaining and ('RIVAL FINISH IN  '..string.format('%.1fs',remaining)) or 'DRIVE TO THE START LINE'; runText.TextColor3=remaining and remaining<10 and palette.red or palette.text
+			else
+				local speed=r and Vector3.new(r.AssemblyLinearVelocity.X,0,r.AssemblyLinearVelocity.Z).Magnitude or 0
+				runTitle.Text='FITNESS CIRCUIT  •  '..j.index..'/'..j.total; runFill.Size=UDim2.fromScale(math.clamp(speed/16,0,1),1); runText.Text=(j.sprint and 'SPRINT GATE  ' or 'KEEP MOVING  ')..math.floor(speed)..' STUDS/S'; runText.TextColor3=speed>=(j.sprint and 10 or 7) and palette.green or palette.gold
+			end
+		end
 		local kind=jobUI.timingOpen and 'model' or jobUI.activityOpen and a and a.kind or nil
-		local active=kind and kind~='taxi' and kind~='inspect' and not driving and h and h.Health>0 and r and cam and now>=captureUntil and (state.wanted or 0)==0
+		local parked=driving and (kind=='taxi' or kind=='inspect') and h and h.SeatPart and h.SeatPart.Parent.PrimaryPart
+		local active=kind and (not driving or parked) and h and h.Health>0 and r and cam and now>=captureUntil and (state.wanted or 0)==0
+		if parked and math.abs(tonumber(h.SeatPart.Parent:GetAttribute('Speed')) or 999)>5 then active=false end
 		if not active then restore(); return end
 		if not previous or previous.camera~=cam then restore(); previous={camera=cam,kind=cam.CameraType,fov=cam.FieldOfView,subject=cam.CameraSubject,hum=h,auto=h.AutoRotate}; cam.CameraType=Enum.CameraType.Scriptable; h.AutoRotate=false end
 		jobUI.cinematic=true
@@ -1431,7 +1454,9 @@ do
 		local front=r.CFrame.LookVector; local right=r.CFrame.RightVector
 		local focus=r.Position+Vector3.new(0,photo and 1.8 or .65,0)
 		local desired=r.Position+front*(photo and 17 or performance and 12 or 10)+right*(kind=='strength' and 4 or photo and 0 or 2)+Vector3.new(0,photo and -1.4 or performance and .4 or 2,0)
-		local params=RaycastParams.new(); params.FilterType=Enum.RaycastFilterType.Exclude; params.FilterDescendantsInstances={char,fxRoot}; params.RespectCanCollide=true; params.IgnoreWater=true
+		local ignored={char,fxRoot}
+		if parked then local body=h.SeatPart.Parent.PrimaryPart; focus=body.Position+Vector3.new(0,1,0); desired=body.Position+body.CFrame.LookVector*10+body.CFrame.RightVector*12+Vector3.new(0,6,0); ignored[#ignored+1]=h.SeatPart.Parent end
+		local params=RaycastParams.new(); params.FilterType=Enum.RaycastFilterType.Exclude; params.FilterDescendantsInstances=ignored; params.RespectCanCollide=true; params.IgnoreWater=true
 		local hit=W:Raycast(focus,desired-focus,params); if hit then desired=hit.Position+(focus-hit.Position).Unit*.7 end
 		if (desired-focus).Magnitude<2 then desired=focus+front*3 end
 		local target=CFrame.lookAt(desired,focus); cam.CFrame=cam.CFrame:Lerp(target,1-math.exp(-math.clamp(dt,0,.1)*12)); cam.FieldOfView=cam.FieldOfView+((photo and 58 or 49)-cam.FieldOfView)*math.min(1,dt*9)
@@ -1451,7 +1476,7 @@ Run.RenderStepped:Connect(function(dt)
 	if state and combatPerks then state.energy=math.min(100,state.energy+dt*combatPerks.regen*((state.disrupted or 0)>(now-lastStateAt) and .25 or 1)) end
 	if driving and (menuKind=='Inventory' or menuKind=='Abilities') then closeMenu() end
 	if capture.Visible and now>=captureUntil then capture.Visible=false end
-	hotbar.Visible=not driving and not jobUI.circuitOpen and not jobUI.activityOpen and not jobUI.timingOpen and not capture.Visible; crosshair.Visible=not driving and not menuKind and not jobUI.circuitOpen and not jobUI.activityOpen and not jobUI.timingOpen and not capture.Visible and state~=nil
+	hotbar.Visible=not driving and not jobUI.circuitOpen and not jobUI.activityOpen and not jobUI.timingOpen and not jobUI.routeHud and not capture.Visible; crosshair.Visible=not driving and not menuKind and not jobUI.circuitOpen and not jobUI.activityOpen and not jobUI.timingOpen and not jobUI.routeHud and not capture.Visible and state~=nil
 	if holding and (not r or not h or h.Health<=0 or driving or menuKind or jobUI.circuitOpen or jobUI.activityOpen or jobUI.timingOpen or capture.Visible) then stopHolding() end
 	if crosshair.Visible then
 		local cam=W.CurrentCamera; if cam then local vp=cam.ViewportSize; local cursor=UIS.MouseEnabled and UIS.MouseBehavior==Enum.MouseBehavior.Default and UIS:GetMouseLocation() or Vector2.new(vp.X*.5,vp.Y*.5); crosshair.Position=UDim2.fromOffset(cursor.X,cursor.Y) end
