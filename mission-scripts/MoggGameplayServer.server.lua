@@ -80,9 +80,9 @@ local function builtinConfig()
 	C.JobOrder={'Delivery','Taxi','Model','Fitness','Sponsor','Race','Tour','Cargo','BreakIn','BankHeist','TowerHeist'}
 
 	C.Jobs.Courier={name='VIP EXPRESS',site='Hotel',description='Match VIP gift labels at three changing businesses before time runs out.',base=650,max=1400}
-	C.Jobs.Promo={name='STREET PROMOTER',site='Mall',description='React to a director's changing pose requests in three street performances.',base=500,max=1300}
+	C.Jobs.Promo={name='STREET PROMOTER',site='Mall',description='React to changing pose requests from a director in three street performances.',base=500,max=1300}
 	C.Jobs.Strength={name='STRENGTH SHOWCASE',site='Gym',description='Complete sets of alternating arm lifts with a controlled rhythm at three venues.',base=550,max=1500}
-	C.Jobs.Patrol={name='VALET INSPECTION',site='Auto',description='Inspect three cars' fictional diagnostic indicators and select the correct repair category.',base=500,max=1350}
+	C.Jobs.Patrol={name='VALET INSPECTION',site='Auto',description='Inspect fictional diagnostic indicators for three cars and select the correct repair category.',base=500,max=1350}
 	C.Jobs.AuraRush={name='AURA LAB RAID',site='Fight',description='Connect three fictional energy circuits, collect the artifact and escape the pursuit.',base=2500,max=5500,crime=true,heat=40}
 	C.Jobs.Campaign={name='TOWER CAMPAIGN',site='Tower',description='React to live commercial pose requests at three changing venues.',base=850,max=2000}
 	for _,id in ipairs({'Courier','Promo','Strength','Patrol','AuraRush','Campaign'}) do table.insert(C.JobOrder,id) end
