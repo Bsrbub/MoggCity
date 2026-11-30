@@ -360,6 +360,71 @@ local noticeText=label(notice,'',UDim2.fromOffset(12,4),UDim2.new(1,-24,1,-8),En
 local function notify(text)
 	noticeText.Text=tostring(text); notice.Visible=true; noticeAt=os.clock()+4.5
 end
+-- A separate queued toast for actual achievements and completed contracts.
+local achievementToast={}
+do
+	local y=UIS.TouchEnabled and -18 or -112
+	local target=UDim2.new(.5,0,1,y)
+	local panel=frame(gui,target,UDim2.fromOffset(320,48),palette.base)
+	panel.Name='AchievementToast'; panel.AnchorPoint=Vector2.new(.5,1); panel.BackgroundTransparency=.12
+	panel.ZIndex=35; panel.Visible=false; panel.Active=false; line(panel)
+	local symbol=label(panel,'✓',UDim2.fromOffset(8,3),UDim2.fromOffset(30,42),Enum.Font.GothamBold,palette.text,Enum.TextXAlignment.Center)
+	symbol.TextSize=22; symbol.ZIndex=36
+	local title=label(panel,'',UDim2.fromOffset(44,4),UDim2.new(1,-52,1,-8),Enum.Font.GothamBold,palette.text)
+	title.TextSize=13; title.TextWrapped=true; title.TextTruncate=Enum.TextTruncate.None; title.ZIndex=36
+	scalable(panel,700,390)
+	local queue={}; local current=nil; local remaining=0; local animation=nil
+	function achievementToast.push(name)
+		if type(name)~='string' or name=='' then return end
+		table.insert(queue,name)
+	end
+	function achievementToast.progress(previous,nextState)
+		if not previous or not previous.progress or not nextState.progress then return end
+		local prior={}
+		for _,rows in ipairs({previous.progress.daily or {},previous.progress.achievements or {}}) do
+			for _,q in ipairs(rows) do prior[q.id]=q end
+		end
+		for index,rows in ipairs({nextState.progress.daily or {},nextState.progress.achievements or {}}) do
+			for _,q in ipairs(rows) do
+				local before=prior[q.id]
+				if before and before.value<before.target and q.value>=q.target and not q.claimed then
+					achievementToast.push((index==1 and 'Daily Challenge: ' or '')..q.title)
+				end
+			end
+		end
+	end
+	function achievementToast.notice(text)
+		if type(text)~='string' then return end
+		-- Server emits this format only after paying a completed contract.
+		local name=text:match('^(.-) COMPLETE! %+%$')
+		if not name then
+			name=text:match('^STOLEN VEHICLE UNLOCKED: (.-) /')
+			if name then name='Vehicle Unlocked: '..name
+			elseif text:match('^ESCAPED!') then name='Police Escape'
+			elseif text:match('^BOUNTY CLAIMED:') then name='Bounty Claimed' end
+		end
+		if name then achievementToast.push(name) end
+	end
+	function achievementToast.render(dt,blocked)
+		if blocked then
+			if animation then animation:Cancel(); animation=nil end
+			panel.Visible=false; return
+		end
+		if current then
+			remaining-=math.min(dt,.25)
+			if remaining<=0 then current=nil; panel.Visible=false end
+		end
+		if not current and #queue>0 then
+			current=table.remove(queue,1); remaining=3.6
+			title.Text='Achievement Unlocked: '..current
+			panel.Position=UDim2.new(.5,0,1,y+12); panel.Visible=true
+			if animation then animation:Cancel() end
+			animation=Tween:Create(panel,TweenInfo.new(.18,Enum.EasingStyle.Quad,Enum.EasingDirection.Out),{Position=target}); animation:Play()
+		elseif current and not panel.Visible then
+			panel.Position=target; panel.Visible=true
+		end
+	end
+end
 local crosshair=label(gui,'+',UDim2.fromScale(.5,.5),UDim2.fromOffset(25,25),Enum.Font.GothamBold,palette.text,Enum.TextXAlignment.Center); crosshair.AnchorPoint=Vector2.new(.5,.5); crosshair.TextSize=20; crosshair.TextTransparency=.28
 if UIS.TouchEnabled then crosshair.TextTransparency=.05; crosshair.TextStrokeTransparency=.35; crosshair.ZIndex=9 end
 local hotbar=frame(gui,UDim2.new(.5,0,1,-18),UDim2.fromOffset(418,82),palette.base); hotbar.AnchorPoint=Vector2.new(.5,1); hotbar.BackgroundTransparency=.25; line(hotbar)
@@ -812,9 +877,9 @@ renderMenu=function()
 	task.defer(function() if menuKind==k then list.CanvasPosition=previous end end)
 end
 if UIS.TouchEnabled then
-	hud.Position=UDim2.fromOffset(10,48)
+	hud.Position=UDim2.fromOffset(10,64)
 	-- Keep health/energy small and separate from the ability controls.
-	hotbar.Size=UDim2.fromOffset(152,36); hotbar.Position=UDim2.fromOffset(10,91); hotbar.AnchorPoint=Vector2.zero; hotbar.BackgroundTransparency=.55
+	hotbar.Size=UDim2.fromOffset(152,36); hotbar.Position=UDim2.fromOffset(10,107); hotbar.AnchorPoint=Vector2.zero; hotbar.BackgroundTransparency=.55
 	energy.Position=UDim2.fromOffset(6,1); energy.Size=UDim2.fromOffset(140,12); energy.TextSize=9
 	energyTrack.Position=UDim2.fromOffset(6,14); energyTrack.Size=UDim2.fromOffset(140,2)
 	hp.Position=UDim2.fromOffset(6,18); hp.Size=UDim2.fromOffset(140,12); hp.TextSize=10; hp.TextXAlignment=Enum.TextXAlignment.Left
@@ -1894,6 +1959,7 @@ update.OnClientEvent:Connect(function(kind,a,b,c,d,e)
 	if kind=='State' and type(a)=='table' then
 		if jobUI.restoreCamera and (not a.job or a.job.paused or (state and state.job and (state.job.id~=a.job.id or state.job.index~=a.job.index or (state.job.frozen and not a.job.frozen)))) then jobUI.restoreCamera() end
 		local previous=state
+		achievementToast.progress(previous,a)
 		if previous then
 			if (a.wanted or 0)>(previous.wanted or 0) then combatFeedback.sound('alarm')
 			elseif (previous.wanted or 0)>0 and (a.wanted or 0)==0 then combatFeedback.sound('success')
@@ -1906,6 +1972,8 @@ update.OnClientEvent:Connect(function(kind,a,b,c,d,e)
 		updateHud()
 	elseif kind=='ProgressNotice' and type(a)=='string' then
 		combatFeedback.sound('ko'); combatFeedback.show(a,palette.gold)
+		local newLevel=a:match('^LEVEL (%d+)')
+		if newLevel then achievementToast.push('Career Level '..newLevel) end
 	elseif kind=='CombatDefense' and type(a)=='string' then
 		combatFeedback.sound('guard'); combatFeedback.show(a=='DODGE' and 'PERFECT DODGE' or a=='BLOCK' and 'SHIELD BLOCK' or 'COUNTER HIT',a=='COUNTER' and palette.gold or palette.teal)
 	elseif kind=='PoliceDamage' and type(a)=='number' then
@@ -1927,6 +1995,7 @@ update.OnClientEvent:Connect(function(kind,a,b,c,d,e)
 			elseif text:find('COLLECTED',1,true) or text:find('SECURITY DISABLED',1,true) then combatFeedback.sound('collect')
 			else combatFeedback.sound('open') end
 		end
+		achievementToast.notice(a)
 		notify(a)
 	elseif kind=='Shop' and type(a)=='string' then combatFeedback.sound('open'); openMenu(a)
 	elseif kind=='FX' then
@@ -2273,6 +2342,7 @@ Run.RenderStepped:Connect(function(dt)
 	else hideBeam(); crosshair.TextColor3=now<hitFlash and palette.gold or aimCache.locked and palette.green or palette.text end
 	crosshair.Text=now<hitFlash and '×' or '+'
 	if notice.Visible and now>=noticeAt then notice.Visible=false end
+	achievementToast.render(dt,blockedControls or jobUI.cinematic or jobUI.routeHud or capture.Visible)
 	hudElapsed=hudElapsed+dt; animElapsed=animElapsed+dt; syncElapsed=syncElapsed+dt
 	if hudElapsed>=.12 then
 		hudElapsed=0
