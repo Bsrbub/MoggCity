@@ -594,9 +594,10 @@ renderMenu=function()
 			infoRow('UNLOCKS','Earn XP from mogging, jobs, raids, police escapes and new vehicle thefts. Level ups pay cash. Existing equipment stays usable.')
 			section('DAILY CHALLENGES  /  RESETS 00:00 UTC')
 			local function progressRow(q)
-				local rr=row(87); local title=label(rr,q.title,UDim2.fromOffset(10,6),UDim2.new(1,-145,0,20),Enum.Font.GothamBold,palette.text); title.TextSize=14; title.ZIndex=13
-				local subtitle=label(rr,q.value..' / '..q.target..'   |   '..formatMoney(q.cash)..' + '..q.xp..' XP',UDim2.fromOffset(10,29),UDim2.new(1,-145,0,18),Enum.Font.GothamMedium,palette.gold); subtitle.TextSize=12; subtitle.ZIndex=13
-				local track=frame(rr,UDim2.fromOffset(10,58),UDim2.new(1,-150,0,8),palette.line); track.ZIndex=13; track.ClipsDescendants=true
+				local rr=row(96); local title=label(rr,q.title,UDim2.fromOffset(10,6),UDim2.new(1,-145,0,20),Enum.Font.GothamBold,palette.text); title.TextSize=14; title.ZIndex=13
+				local desc=label(rr,q.description or '',UDim2.fromOffset(10,28),UDim2.new(1,-145,0,18),Enum.Font.GothamMedium,palette.muted); desc.TextSize=12; desc.ZIndex=13
+				local subtitle=label(rr,q.value..' / '..q.target..'   |   '..formatMoney(q.cash)..' + '..q.xp..' XP',UDim2.fromOffset(10,47),UDim2.new(1,-145,0,18),Enum.Font.GothamMedium,palette.gold); subtitle.TextSize=12; subtitle.ZIndex=13
+				local track=frame(rr,UDim2.fromOffset(10,74),UDim2.new(1,-150,0,8),palette.line); track.ZIndex=13; track.ClipsDescendants=true
 				local fill=frame(track,UDim2.new(),UDim2.fromScale(math.clamp(q.value/math.max(1,q.target),0,1),1),palette.teal); fill.ZIndex=14
 				local ready=q.value>=q.target and not q.claimed; local id=q.id
 				local b=button(rr,q.claimed and 'CLAIMED' or ready and 'CLAIM' or 'IN PROGRESS',UDim2.new(1,-129,0,24),UDim2.fromOffset(118,34),ready and function() tx('ProgressClaim',id) end or nil,ready and Color3.fromRGB(47,93,81) or palette.line); b.ZIndex=13; b.TextSize=11
