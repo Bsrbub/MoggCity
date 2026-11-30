@@ -671,7 +671,7 @@ renderMenu=function()
 			local details=label(rr,(a.universal and 'UTILITY' or a.slot..' T'..ab.tier)..'  /  '..value..'  /  '..ab.energy..' energy  /  '..string.format('%.2fs CD',ab.cooldown),UDim2.fromOffset(10,50),UDim2.new(1,-20,0,19),Enum.Font.GothamMedium,palette.teal); details.TextSize=11; details.ZIndex=13
 		end
 	elseif k=='Jobs' or jobSite or raidSite then
-		if raidSite then infoRow('RAID CONTRACTS','Enter through the sliding doors, start the raid at the checkout, disable security or avoid detection, and recover the artifact from the restricted area. Radio calls trigger a 20-second police countdown.') else infoRow('CITY JOBS','Enter the shop and start a contract at the checkout using [J]. Raids have a separate menu [R]. Rewards are credited on completion.') end
+		if raidSite then infoRow('RAID CONTRACTS','Enter through the sliding doors, start the raid at the checkout, disable security or avoid detection, and recover the artifact from the restricted area. Radio calls trigger a 20-second police countdown.') else infoRow('CITY JOBS','Enter the shop and start a contract at the checkout. Open nearby raids from the menu. Rewards are credited on completion.') end
 		if jobSite then local rr=row(42); local b=button(rr,'VIEW '..(C.ShopNames[jobSite] or jobSite)..' RAIDS',UDim2.fromOffset(8,5),UDim2.new(1,-16,0,32),function() openMenu('Raids:'..jobSite) end,Color3.fromRGB(105,54,49)); b.ZIndex=13 end
 		if state.job then infoRow('ACTIVE: '..state.job.name,'Use the job HUD to cancel or finish your current contract.') end
 		if (not jobSite or jobSite=='Auto') and (state.raceBest or 0)>0 then infoRow('PERSONAL RACE RECORD',string.format('%.2f seconds',state.raceBest/100)) end
@@ -683,7 +683,7 @@ renderMenu=function()
 			local reward=label(rr,C.ShopNames[def.site]..'  /  '..formatMoney(def.base)..' - '..formatMoney(def.max),UDim2.fromOffset(10,73),UDim2.new(1,-20,0,20),Enum.Font.GothamMedium,palette.gold); reward.TextSize=11; reward.ZIndex=13
 			local jobId=id
 			local required=C.Progress.JobLevel(jobId); local unlocked=(state.progress and state.progress.level or 1)>=required
-			local b=button(rr,not unlocked and ('LEVEL '..required) or state.job and 'BUSY' or 'START',UDim2.new(1,-126,0,21),UDim2.fromOffset(115,34),unlocked and not state.job and function() tx('JobStart',jobId); closeMenu() end or nil,palette.line); b.ZIndex=13
+			local b=button(rr,not unlocked and ('LEVEL '..required) or state.job and 'BUSY' or (raidSite and 'START RAID' or 'START'),UDim2.new(1,-126,0,21),UDim2.fromOffset(115,34),unlocked and not state.job and function() tx('JobStart',jobId); closeMenu() end or nil,palette.line); b.ZIndex=13
 		end
 		if shown==0 then infoRow('NO LOCAL CONTRACTS','No contracts of this type at this location.') end
 	elseif k=='Auto' then
@@ -2025,7 +2025,7 @@ Run.RenderStepped:Connect(function(dt)
 			elseif state.mission and state.contract>0 then timer.Text=timeText(state.contract-(now-lastStateAt)) end
 			local dodgeLeft=(localCooldown.Dodge or 0)-now; local shieldLeft=(localCooldown.Shield or 0)-now
 			local counterLeft=(state.counter or 0)-(now-lastStateAt)
-			dodgeHint.Text=counterLeft>0 and 'COUNTER  +25% DMG' or dodgeLeft>0 and string.format('X DODGE %.1fs',dodgeLeft) or 'X  DODGE READY'; dodgeHint.TextColor3=counterLeft>0 and palette.gold or palette.text
+			dodgeHint.Text=counterLeft>0 and 'COUNTER  +25% DMG' or dodgeLeft>0 and string.format(UIS.TouchEnabled and 'DODGE %.1fs' or 'X DODGE %.1fs',dodgeLeft) or (UIS.TouchEnabled and 'DODGE READY' or 'X  DODGE READY'); dodgeHint.TextColor3=counterLeft>0 and palette.gold or palette.text
 			shieldHint.Text=shieldLeft>0 and string.format('V SHIELD %.1fs',shieldLeft) or 'V  SHIELD READY'
 			if not holding and crosshair.Visible then local _,locked=aimPoint(); aimCache.locked=locked end
 			for i,v in ipairs(hotButtons) do
