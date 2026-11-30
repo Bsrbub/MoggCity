@@ -475,7 +475,8 @@ local function fallbackEquip(s,slot)
 	s.d.equipped[slot]=best
 end
 local function cleanData(raw)
-	local d=C.Starter(); if type(raw)~='table' then return d end
+	local d=C.Starter(); d.tutorialDone=false; if type(raw)~='table' then return d end
+	d.tutorialDone=raw.tutorialDone==true
 	if finite(raw.cash) then d.cash=bounded(raw.cash) end
 	d.bank=bounded(raw.bank); d.wins=bounded(raw.wins); d.raceBest=raw.raceBestVersion==2 and math.min(60000,bounded(raw.raceBest)) or 0; d.raceBestVersion=2
 	d.mission=raw.mission==true; d.pendingPursuit=raw.pendingPursuit==true; d.protectionExpires=0
@@ -587,7 +588,7 @@ local function snapshot(p,s)
 	local status,psl,appeal=C.Stats(s.d)
 	local n=clock(); local cd={}
 	for id,untilTime in pairs(s.cooldowns) do if untilTime>n then cd[id]=untilTime-n end end
-	return {progress=Jobs.progressSnapshot(s),job=Jobs.snapshot(s,n),raidPoliceETA=s.raidPoliceAt and math.max(0,s.raidPoliceAt-n) or nil,bounties=Bounty.list(p,n),bountySelf=Bounty.active(s,n) and s.bounty.reward or 0,disrupted=math.max(0,(s.disruptedUntil or 0)-n),raceBest=s.d.raceBest or 0,cooldowns=cd,counter=math.max(0,(s.counterUntil or 0)-n),cash=s.d.cash,bank=s.d.bank,owned=s.d.owned,equipped=s.d.equipped,insured=s.d.insured,cars=s.d.cars,tuning=s.d.tuning,wins=s.d.wins,
+	return {tutorialDone=s.d.tutorialDone==true,progress=Jobs.progressSnapshot(s),job=Jobs.snapshot(s,n),raidPoliceETA=s.raidPoliceAt and math.max(0,s.raidPoliceAt-n) or nil,bounties=Bounty.list(p,n),bountySelf=Bounty.active(s,n) and s.bounty.reward or 0,disrupted=math.max(0,(s.disruptedUntil or 0)-n),raceBest=s.d.raceBest or 0,cooldowns=cd,counter=math.max(0,(s.counterUntil or 0)-n),cash=s.d.cash,bank=s.d.bank,owned=s.d.owned,equipped=s.d.equipped,insured=s.d.insured,cars=s.d.cars,tuning=s.d.tuning,wins=s.d.wins,
 		status=status,psl=psl,appeal=appeal,level=C.Level(s.d,s.aura),aura=math.floor(s.aura+.5),energy=math.floor(s.energy+.5),
 		wanted=s.wanted or 0,pursuit=s.policePhase=='search' and math.max(0,math.ceil((s.policeSearchUntil or n)-n)) or 0,policeSearchDeadline=s.policePhase=='search' and W:GetServerTimeNow()+math.max(0,(s.policeSearchUntil or n)-n) or nil,policePhase=s.policePhase,policeIntel=s.policeIntel,policeRadius=100+(s.wanted or 0)*15,arrestProgress=s.policeArrestProgress or 0,airActive=s.policeAir~=nil,airContact=s.policeAir and s.policeAir.contact==true or false,protection=0,
 		mission=false,contract=0,capture=s.capture and (s.captureUntil or 0)>n and {cash=s.capture.cash,items=s.capture.items,remaining=math.max(0,s.captureUntil-n),id=s.capture.id} or nil,shield=math.max(0,(s.shieldUntil or 0)-n),buff=math.max(0,(s.buffUntil or 0)-n),saved=s.persist}
@@ -3036,6 +3037,11 @@ request.OnServerEvent:Connect(function(p,action,id,extra)
 	if s.tokens<1 then return end; s.tokens=s.tokens-1
 	if action=='Sync' then if now-(s.lastSync or 0)>=.5 then s.lastSync=now; send(p,s) end; return end
 	if action=='Ability' then if type(id)=='string' and #id<32 and vector(extra) then ability(p,s,id,extra) end; return end
+	-- Onboarding preference only, never grants money, XP, equipment or mission credit.
+	if action=='TutorialDone' then
+		if not s.d.tutorialDone then s.d.tutorialDone=true; changed(p,s) else send(p,s) end
+		return
+	end
 	if now-(s.lastTransaction or 0)<.18 then return end; s.lastTransaction=now
 	transact(p,s,action,id,extra)
 end)
