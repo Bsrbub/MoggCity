@@ -13,7 +13,7 @@ print('[Mogg 2.5] Client script entered')
 local playerGui=player:WaitForChild('PlayerGui')
 local old=playerGui:FindFirstChild('MoggGameplayHUD'); if old then old:Destroy() end
 local gui=Instance.new('ScreenGui'); gui.Name='MoggGameplayHUD'; gui.ResetOnSpawn=false; gui.DisplayOrder=20; gui.IgnoreGuiInset=true; gui.ZIndexBehavior=Enum.ZIndexBehavior.Sibling; gui.Parent=playerGui
-local boot=Instance.new('TextLabel'); boot.Name='ConnectionStatus'; boot.Size=UDim2.fromOffset(300,78); boot.Position=UDim2.fromOffset(18,55); boot.BackgroundColor3=Color3.fromRGB(21,27,32); boot.TextColor3=Color3.fromRGB(225,183,94); boot.TextSize=15; boot.TextWrapped=true; boot.Font=Enum.Font.GothamBold; boot.Text='MOGG CITY 1.6\nConnecting to gameplay...'; boot.ZIndex=30; boot.Parent=gui
+local boot=Instance.new('TextLabel'); boot.Name='ConnectionStatus'; boot.Size=UDim2.fromOffset(300,78); boot.Position=UDim2.fromOffset(18,55); boot.BackgroundColor3=Color3.fromRGB(20,20,20); boot.TextColor3=Color3.fromRGB(240,240,240); boot.TextSize=15; boot.TextWrapped=true; boot.Font=Enum.Font.GothamBold; boot.Text='MOGG CITY 2.7\nConnecting to gameplay...'; boot.ZIndex=30; boot.Parent=gui
 local function builtinConfig()
 	-- ReplicatedStorage / MoggConfig (ModuleScript)
 	-- All game values are also evaluated by the server, never trusted from a client.
@@ -293,7 +293,9 @@ boot.Text='MOGG CITY 2.5\nBuilding HUD...'
 gui:SetAttribute('BootPhase','Building HUD')
 print('[Mogg 2.5] Building HUD')
 
-local palette={base=Color3.fromRGB(21,27,32),card=Color3.fromRGB(30,37,43),line=Color3.fromRGB(62,71,77),text=Color3.fromRGB(239,234,222),muted=Color3.fromRGB(157,171,175),gold=Color3.fromRGB(225,183,94),teal=Color3.fromRGB(101,193,177),blue=Color3.fromRGB(117,168,218),green=Color3.fromRGB(145,183,112),red=Color3.fromRGB(225,100,88)}
+local palette={base=Color3.fromRGB(20,20,20),card=Color3.fromRGB(32,32,32),line=Color3.fromRGB(62,62,62),text=Color3.fromRGB(246,246,246),muted=Color3.fromRGB(172,172,172),gold=Color3.fromRGB(225,225,225),teal=Color3.fromRGB(202,202,202),blue=Color3.fromRGB(186,186,186),green=Color3.fromRGB(211,211,211),red=Color3.fromRGB(194,194,194)}
+-- Mobile uses landscape, standard Roblox thumbstick/jump and touch-first combat.
+if UIS.TouchEnabled then pcall(function() playerGui.ScreenOrientation=Enum.ScreenOrientation.LandscapeSensor end) end
 local function new(class,props,parent)
 	local o=Instance.new(class); for k,v in pairs(props or {}) do o[k]=v end; o.Parent=parent; return o
 end
@@ -306,7 +308,12 @@ local function label(parent,text,pos,size,font,col,align)
 	return new('TextLabel',{Position=pos,Size=size,BackgroundTransparency=1,Text=text or '',TextColor3=col or palette.text,Font=font or Enum.Font.GothamMedium,TextSize=14,TextXAlignment=align or Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd},parent)
 end
 local function button(parent,text,pos,size,fn,col)
-	local b=new('TextButton',{Text=text,Position=pos,Size=size,BackgroundColor3=col or palette.line,TextColor3=palette.text,Font=Enum.Font.GothamBold,TextSize=13,BorderSizePixel=0,AutoButtonColor=true},parent); rounded(b,5); if fn then b.Activated:Connect(fn) end; return b
+	local upper=string.upper(text or '')
+	local bg=palette.line
+	if upper:match('^BUY') then bg=Color3.fromRGB(37,103,64)
+	elseif upper:find('RAID',1,true) and not upper:find('CANCEL',1,true) then bg=Color3.fromRGB(130,48,48)
+	elseif upper:match('^CLAIM$') then bg=Color3.fromRGB(37,103,64) end
+	local b=new('TextButton',{Text=text,Position=pos,Size=size,BackgroundColor3=bg,TextColor3=palette.text,Font=Enum.Font.GothamBold,TextSize=13,BorderSizePixel=0,AutoButtonColor=true},parent); rounded(b,5); if fn then b.Activated:Connect(fn) end; return b
 end
 local function formatMoney(v)
 	local str=tostring(math.floor(tonumber(v) or 0)); return '$'..str:reverse():gsub('(%d%d%d)','%1,'):reverse():gsub('^,','')
@@ -411,7 +418,7 @@ local aimParams=RaycastParams.new(); aimParams.FilterType=Enum.RaycastFilterType
 local aimCache={at=0,target=nil,locked=false}
 local function aimPoint()
 	local cam=W.CurrentCamera; if not cam then return Vector3.zero,false end
-	local vp=cam.ViewportSize; local cursor=UIS.MouseEnabled and UIS.MouseBehavior==Enum.MouseBehavior.Default and UIS:GetMouseLocation() or Vector2.new(vp.X*.5,vp.Y*.5)
+	local vp=cam.ViewportSize; local cursor=not UIS.TouchEnabled and UIS.MouseEnabled and UIS.MouseBehavior==Enum.MouseBehavior.Default and UIS:GetMouseLocation() or Vector2.new(vp.X*.5,vp.Y*.5)
 	local ray=cam:ViewportPointToRay(cursor.X,cursor.Y)
 	local char,_,r=rig(); local filter={fxRoot}; if char then filter[#filter+1]=char end
 	aimParams.FilterDescendantsInstances=filter
@@ -518,7 +525,16 @@ end,Color3.fromRGB(105,83,44)); jobsButton.TextSize=10
 local bountyButton=button(hud,'H  BOUNTIES',UDim2.fromOffset(116,110),UDim2.fromOffset(87,26),function() if menuKind=='Bounties' then closeMenu() else openMenu('Bounties') end end,Color3.fromRGB(106,54,51)); bountyButton.TextSize=10
 local progressionButton=button(hud,'P  PROGRESSION',UDim2.fromOffset(9,142),UDim2.fromOffset(194,24),function() if menuKind=='Progression' then closeMenu() else openMenu('Progression') end end,palette.line)
 progressionButton.TextSize=11
-local xpTrack=frame(hud,UDim2.fromOffset(9,173),UDim2.fromOffset(194,6),palette.line); xpTrack.ClipsDescendants=true
+-- One entry point replaces five permanent navigation buttons.
+inventoryButton.Visible=false; abilityButton.Visible=false; jobsButton.Visible=false; bountyButton.Visible=false; progressionButton.Visible=false
+hud.Size=UDim2.fromOffset(212,137); statusText.Position=UDim2.fromOffset(9,87)
+do
+	local menuButton=button(hud,'MENU',UDim2.fromOffset(9,105),UDim2.fromOffset(194,25),function()
+		if menuKind then closeMenu() else openMenu('Main Menu') end
+	end,palette.line)
+	menuButton.TextSize=12
+end
+local xpTrack=frame(hud,UDim2.fromOffset(99,77),UDim2.fromOffset(104,4),palette.line); xpTrack.ClipsDescendants=true
 local xpFill=frame(xpTrack,UDim2.new(),UDim2.fromScale(0,1),palette.teal)
 local function clearRows()
 	for _,child in ipairs(list:GetChildren()) do if child:IsA('GuiObject') then child:Destroy() end end
@@ -585,7 +601,27 @@ renderMenu=function()
 		local r=row(42); local b=button(r,'VIEW THIS SHOP JOBS',UDim2.fromOffset(8,5),UDim2.new(1,-16,0,32),function() openMenu('Jobs:'..k) end,palette.line); b.ZIndex=13
 		local rr=row(42); local rb=button(rr,'VIEW THIS SHOP RAIDS',UDim2.fromOffset(8,5),UDim2.new(1,-16,0,32),function() openMenu('Raids:'..k) end,Color3.fromRGB(105,54,49)); rb.ZIndex=13
 	end
-	if k=='Progression' then
+	if k=='Main Menu' then
+		modalTitle.Text='MENU'
+		local entries={{'Inventory','INVENTORY'},{'Abilities','ABILITIES'},{'Jobs','CITY JOBS'},{'Progression','PROGRESSION'},{'Bounties','BOUNTIES'},{'Nearby','NEARBY SHOP'},{'Raid','NEARBY RAIDS'},{'Settings','SETTINGS'}}
+		for _,entry in ipairs(entries) do
+			local key,title=entry[1],entry[2]
+			if not inCar() or (key~='Inventory' and key~='Abilities') then
+				local rr=row(48); local b=button(rr,title,UDim2.fromOffset(5,3),UDim2.new(1,-10,1,-6),function()
+					if key=='Nearby' then closeMenu(); request:FireServer('OpenNearbyShop','')
+					elseif key=='Raid' then closeMenu(); request:FireServer('OpenRaidMenu','')
+					else openMenu(key) end
+				end,palette.line); b.ZIndex=13
+			end
+		end
+	elseif k=='Settings' then
+		modalTitle.Text='SETTINGS'
+		local rr=row(64); local b=button(rr,'TOGGLE DAY / NIGHT',UDim2.fromOffset(8,10),UDim2.new(1,-16,0,44),function()
+			local event=RS:FindFirstChild('MoggDayNightEvent'); if event and event:IsA('RemoteEvent') then event:FireServer() end
+		end,palette.line); b.ZIndex=13
+		infoRow('CONTROLS',UIS.TouchEnabled and 'Move with the thumbstick. Drag to look. Tap or hold abilities. Use the on-screen driving controls and tap prompts.' or 'WASD to move. 1–7 abilities, X dodge, V shield, I inventory, B abilities, J jobs, R raids, N radio.')
+		local back=row(48); local b2=button(back,'BACK TO MENU',UDim2.fromOffset(5,3),UDim2.new(1,-10,1,-6),function() openMenu('Main Menu') end,palette.line); b2.ZIndex=13
+	elseif k=='Progression' then
 		local p=state.progress
 		if not p then infoRow('LOADING CAREER','Waiting for your profile.')
 		else
@@ -679,7 +715,22 @@ renderMenu=function()
 	end
 	task.defer(function() if menuKind==k then list.CanvasPosition=previous end end)
 end
-scalable(hud,850,590); scalable(pursuit,900,570); scalable(hotbar,650,550); scalable(notice,540,500); scalable(modal,650,530); scaleGui()
+if UIS.TouchEnabled then
+	hud.Position=UDim2.fromOffset(10,48)
+	hotbar.Size=UDim2.fromOffset(306,126); hotbar.Position=UDim2.new(.60,0,1,-8)
+	energy.Size=UDim2.fromOffset(145,13); energyTrack.Size=UDim2.fromOffset(145,3)
+	hp.Position=UDim2.fromOffset(155,2); hp.Size=UDim2.fromOffset(143,13)
+	healthTrack.Position=UDim2.fromOffset(155,16); healthTrack.Size=UDim2.fromOffset(143,3)
+	for i,v in ipairs(hotButtons) do
+		v.button.Position=UDim2.fromOffset(5+((i-1)%5)*60,23+math.floor((i-1)/5)*50)
+		v.button.Size=UDim2.fromOffset(56,46); v.title.TextSize=11
+		for _,child in ipairs(v.button:GetChildren()) do if child:IsA('TextLabel') and child.Text==tostring(i) then child.Visible=false end end
+	end
+	dodgeHint.Position=UDim2.fromOffset(125,73); dodgeHint.Size=UDim2.fromOffset(82,46); dodgeHint.TextSize=10
+	shieldHint.Position=UDim2.fromOffset(211,73); shieldHint.Size=UDim2.fromOffset(90,46); shieldHint.TextSize=10
+	scalable(hud,820,510); scalable(hotbar,660,390)
+else scalable(hud,850,590); scalable(hotbar,650,550) end
+scalable(pursuit,900,570); scalable(notice,540,500); scalable(modal,650,530); scaleGui()
 local capture=new('Frame',{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.fromRGB(9,12,16),BackgroundTransparency=.04,BorderSizePixel=0,Visible=false,Active=true,ZIndex=50},gui)
 local capTitle=label(capture,'RECRUITED',UDim2.fromScale(.08,.27),UDim2.fromScale(.84,.13),Enum.Font.GothamBlack,palette.gold,Enum.TextXAlignment.Center); capTitle.TextScaled=true; capTitle.ZIndex=51
 new('UITextSizeConstraint',{MaxTextSize=62},capTitle)
@@ -748,7 +799,7 @@ do
 			local b=button(actionPanel,'',UDim2.fromOffset(12+(i-1)*150,86),UDim2.fromOffset(144,48),function() jobUI.chooseActivity(choice) end,palette.line)
 			b.TextWrapped=true; b.TextSize=13; b.ZIndex=25; b.Modal=true; activityButtons[i]=b
 		end
-		local activityHelp=label(actionPanel,'1 / 2 / 3 or click',UDim2.fromOffset(12,139),UDim2.fromOffset(446,19),Enum.Font.GothamMedium,palette.muted,Enum.TextXAlignment.Center); activityHelp.TextSize=12; activityHelp.ZIndex=25
+		local activityHelp=label(actionPanel,UIS.TouchEnabled and 'Tap an answer' or '1 / 2 / 3 or click',UDim2.fromOffset(12,139),UDim2.fromOffset(446,19),Enum.Font.GothamMedium,palette.muted,Enum.TextXAlignment.Center); activityHelp.TextSize=12; activityHelp.ZIndex=25
 		scalable(actionPanel,660,550)
 		local themes={
 			strength={Color3.fromRGB(117,220,155),'IRON TEMPLE / LIFT CONTROL','LIFT IN THE GREEN ZONE'},
@@ -1004,7 +1055,7 @@ do
 		if timingButton.Visible then
 			local delta=j.timingServer and j.timingServer-W:GetServerTimeNow() or nil
 			local ready=delta and delta<=0 and delta>=-(j.window or 1.35)
-			timingButton.Text=ready and 'Y / Z  NOW!' or delta and delta>0 and string.format('WAIT  %.1fs',delta) or 'HOLD POSITION AT TARGET'
+			timingButton.Text=ready and (UIS.TouchEnabled and 'TAP NOW!' or 'Y / Z  NOW!') or delta and delta>0 and string.format('WAIT  %.1fs',delta) or 'HOLD POSITION AT TARGET'
 			timingButton.BackgroundColor3=ready and Color3.fromRGB(66,128,80) or palette.line
 			timingFill.Size=UDim2.fromScale(delta and math.clamp(delta>0 and 1-delta/4 or 1+delta/(j.window or 1.35),0,1) or 0,1)
 		end
@@ -1038,15 +1089,16 @@ do
 	local info=label(panel,'',UDim2.fromOffset(99,2),UDim2.fromOffset(40,18),Enum.Font.GothamBold,palette.blue,Enum.TextXAlignment.Right); info.TextSize=10
 	local toggle=button(panel,'−',UDim2.fromOffset(143,1),UDim2.fromOffset(20,19),nil,palette.line)
 	local mapSize=150
-	local mapClip=new('Frame',{Name='Radar',Position=UDim2.fromOffset(13,22),Size=UDim2.fromOffset(mapSize,mapSize),BackgroundColor3=Color3.fromRGB(46,56,54),BorderSizePixel=0},panel)
+	local mapClip=new('Frame',{Name='Radar',Position=UDim2.fromOffset(13,22),Size=UDim2.fromOffset(mapSize,mapSize),BackgroundColor3=Color3.fromRGB(48,48,48),BorderSizePixel=0},panel)
 	new('UICorner',{CornerRadius=UDim.new(.5,0)},mapClip)
-	new('UIStroke',{Color=Color3.fromRGB(105,119,119),Thickness=2,Transparency=.1},mapClip)
-	local viewport=new('ViewportFrame',{Name='CityPlan',Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.fromRGB(46,56,54),BackgroundTransparency=0,BorderSizePixel=0,Ambient=Color3.new(1,1,1),LightColor=Color3.new(0,0,0),ZIndex=2},mapClip)
+	new('UIStroke',{Color=Color3.fromRGB(112,112,112),Thickness=2,Transparency=.1},mapClip)
+	local viewport=new('ViewportFrame',{Name='CityPlan',Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.fromRGB(48,48,48),BackgroundTransparency=0,BorderSizePixel=0,Ambient=Color3.new(1,1,1),LightColor=Color3.new(0,0,0),ZIndex=2},mapClip)
 	new('UICorner',{CornerRadius=UDim.new(.5,0)},viewport)
 	local world=new('WorldModel',{Name='StaticPlan'},viewport)
 	local radarCamera=new('Camera',{Name='RadarCamera',FieldOfView=35},viewport)
 	viewport.CurrentCamera=radarCamera
 	local footer=label(panel,'+ CLINIC  G GYM  M MALL',UDim2.fromOffset(8,174),UDim2.fromOffset(160,14),Enum.Font.GothamBold,palette.muted,Enum.TextXAlignment.Center); footer.TextSize=9
+	if UIS.TouchEnabled then panel.AnchorPoint=Vector2.new(1,0); panel.Position=UDim2.new(1,-12,0,102) end
 	scalable(panel,1000,650); scaleGui()
 	local expanded=true
 	local function registerRect(name,col,z,cx,cz,w,h,unusedHeading)
@@ -1055,10 +1107,10 @@ do
 		local top=(z-3)*.035
 		new('Part',{Name=name,Size=Vector3.new(w,.08,h),CFrame=CFrame.new(cx,top-.04,cz),Color=col,Material=Enum.Material.SmoothPlastic,Anchored=true,CanCollide=false,CanTouch=false,CanQuery=false,CastShadow=false},world)
 	end
-	registerRect('Land',Color3.fromRGB(46,56,54),0,0,0,1800,1800)
-	registerRect('Water',Color3.fromRGB(41,75,98),1,0,-905,1800,1190)
+	registerRect('Land',Color3.fromRGB(48,48,48),0,0,0,1800,1800)
+	registerRect('Water',Color3.fromRGB(29,29,29),1,0,-905,1800,1190)
 	-- Landmark / district masses.
-	local blockColor=Color3.fromRGB(68,78,76)
+	local blockColor=Color3.fromRGB(72,72,72)
 	for _,b in ipairs({
 		{-347,-159,54,78,0},{-241,-159,74,78,0},{241,-159,74,78,0},{347,-159,54,78,0},
 		{-347,-61,54,78,0},{-241,-61,74,78,0},{241,-61,74,78,0},{347,-61,54,78,0},
@@ -1068,7 +1120,7 @@ do
 		{0,142,350,56,0},{0,224,350,48,0},{0,-65,300,70,0},{0,65,300,70,0},
 		{0,-269,728,34,0}
 		}) do registerRect('Block',blockColor,2,table.unpack(b)) end
-	local roadColor=Color3.fromRGB(134,139,138)
+	local roadColor=Color3.fromRGB(136,136,136)
 	for _,b in ipairs({
 		{0,0,600,38,0},{0,0,300,44,0},{-300,26,38,503,90},{300,26,38,503,90},
 		{0,-225,704,48,0},{0,278,600,38,0},{-190,26,24,503,90},{190,26,24,503,90},{0,185,380,24,0},
@@ -1432,7 +1484,7 @@ do
 				-- Reduce only the player's motor when music is audible.
 				local radio=game:GetService('SoundService'):FindFirstChild('MoggRadioPlayback')
 				local radioOn=radio and radio:IsA('Sound') and radio.IsPlaying and radio.Volume>.05 and (not radio.SoundGroup or radio.SoundGroup.Volume>.01)
-				item.audible=q.own and (radioOn and .82 or 1.15) or .40*math.clamp(1-q.d/110,0,1)
+				item.audible=q.own and (radioOn and 0.57 or 1.15) or .40*math.clamp(1-q.d/110,0,1)
 				-- Own motor is heard inside the car, independent of chase-camera distance.
 				for key,snd in pairs(item.sounds) do
 					if key=='idle' or key=='engine' then
@@ -1863,7 +1915,7 @@ do
 		local eta=j and j.policeETA or state and state.raidPoliceETA
 		local call=j and j.securityCall
 		sceneControls.Visible=not not (j and (j.frozen or j.paused or jobUI.activityOpen or jobUI.timingOpen or jobUI.circuitOpen))
-		pauseScene.Visible=not not (j and j.interior and (j.frozen or j.paused)); pauseScene.Text=j and j.paused and 'RESUME TASK' or 'Q / FIGHT'
+		pauseScene.Visible=not not (j and j.interior and (j.frozen or j.paused)); pauseScene.Text=j and j.paused and 'RESUME TASK' or (UIS.TouchEnabled and 'FIGHT' or 'Q / FIGHT')
 		sceneControls.Size=UDim2.fromOffset(175,pauseScene.Visible and 88 or 48)
 		alertPanel.Visible=not not (eta or call or (j and j.interior))
 		if eta then local remaining=math.max(0,eta-(now-lastStateAt)); alertTitle.Text=remaining>20 and 'SECURITY RADIO CALL' or 'POLICE INBOUND'; alertTitle.TextColor3=palette.red; alertDetail.Text=string.format('ARRIVAL IN %.1f s',remaining)
@@ -1927,10 +1979,10 @@ Run.RenderStepped:Connect(function(dt)
 	if driving and (menuKind=='Inventory' or menuKind=='Abilities') then closeMenu() end
 	if capture.Visible and now>=captureUntil then capture.Visible=false end
 	local frozen=state and state.job and state.job.frozen
-	hotbar.Visible=not driving and not frozen and not jobUI.circuitOpen and not jobUI.activityOpen and not jobUI.timingOpen and not jobUI.routeHud and not capture.Visible; crosshair.Visible=not driving and not frozen and not menuKind and not jobUI.circuitOpen and not jobUI.activityOpen and not jobUI.timingOpen and not jobUI.routeHud and not capture.Visible and state~=nil
+	hotbar.Visible=not driving and not menuKind and not frozen and not jobUI.circuitOpen and not jobUI.activityOpen and not jobUI.timingOpen and not jobUI.routeHud and not capture.Visible; crosshair.Visible=not driving and not frozen and not menuKind and not jobUI.circuitOpen and not jobUI.activityOpen and not jobUI.timingOpen and not jobUI.routeHud and not capture.Visible and state~=nil
 	if holding and (not r or not h or h.Health<=0 or driving or frozen or menuKind or jobUI.circuitOpen or jobUI.activityOpen or jobUI.timingOpen or capture.Visible) then stopHolding() end
 	if crosshair.Visible then
-		local cam=W.CurrentCamera; if cam then local vp=cam.ViewportSize; local cursor=UIS.MouseEnabled and UIS.MouseBehavior==Enum.MouseBehavior.Default and UIS:GetMouseLocation() or Vector2.new(vp.X*.5,vp.Y*.5); crosshair.Position=UDim2.fromOffset(cursor.X,cursor.Y) end
+		local cam=W.CurrentCamera; if cam then local vp=cam.ViewportSize; local cursor=not UIS.TouchEnabled and UIS.MouseEnabled and UIS.MouseBehavior==Enum.MouseBehavior.Default and UIS:GetMouseLocation() or Vector2.new(vp.X*.5,vp.Y*.5); crosshair.Position=UDim2.fromOffset(cursor.X,cursor.Y) end
 	end
 	if holding=='Laser' and r and canCast('Laser') then
 		local head=char:FindFirstChild('Head') or r; local aim,locked=aimPoint(); local direction=aim-head.Position; local t=currentTier('Eyes')
