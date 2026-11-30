@@ -573,7 +573,13 @@ local function playerStep(c,dt)
 	local yaw=c.yaw-c.steerSmooth*c.t.turn*turnFactor*dt*(c.speed>=0 and 1 or -1)
 	local delta=direction(yaw)*c.speed*dt
 	local p=c.p+delta local y=ground(c,p)
-	if not y or policeObstruction(c,p,yaw) or blocked(c,delta,yaw) then c.speed=0 return end
+	if not y or policeObstruction(c,p,yaw) or blocked(c,delta,yaw) then
+		if math.abs(c.speed)>=18 and os.clock()>=(c.impactReady or 0) then
+			c.impactReady=os.clock()+1.5
+			c.model:SetAttribute('MoggHardImpact',(c.model:GetAttribute('MoggHardImpact') or 0)+1)
+		end
+		c.speed=0; return
+	end
 	c.p=p c.y=approach(c.y,y,8*dt) c.yaw=yaw pose(c)
 end
 -- Advance through short curve samples without dropping the remaining frame distance.
@@ -1175,6 +1181,7 @@ RunService.Heartbeat:Connect(function(dt)
 			remove(i,c) continue
 		end
 		if attributeTimer>=0.15 then
+			c.model:SetAttribute('MoggDriveSpeed',c.speed)
 			local displayedSpeed=math.floor(math.abs(c.speed)+0.5)
 			if c.lastDisplayedSpeed~=displayedSpeed then
 				c.lastDisplayedSpeed=displayedSpeed c.model:SetAttribute("Speed",displayedSpeed)
