@@ -123,7 +123,7 @@ while gui.Parent do
  local desired=driving and selected or building
  local gameplay=pg:FindFirstChild('MoggGameplayHUD')
  panel.Visible=driving and not (gameplay and gameplay:GetAttribute('TouchControlsBlocked'))
- if UIS.TouchEnabled then panel.AnchorPoint=Vector2.new(.5,0); panel.Position=UDim2.new(.5,0,0,102); panel.Size=UDim2.fromOffset(150,34) end
+ if UIS.TouchEnabled then panel.AnchorPoint=Vector2.new(1,0); panel.Position=UDim2.new(1,-12,0,48); panel.Size=UDim2.fromOffset(134,32); panel.BackgroundTransparency=.45; panel.TextSize=11 end
  panel.Text=selected==0 and (UIS.TouchEnabled and "RADIO OFF >" or "RADIO OFF [N] >") or stations[selected][1]..(UIS.TouchEnabled and " >" or " [N] >")
  if current~=desired then
   if current>0 then stop(true) end
