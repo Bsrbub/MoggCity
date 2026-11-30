@@ -559,13 +559,30 @@ local function contained(c)
  end
  return front and rear
 end
+-- Prevent the whole vehicle footprint from overhanging the outer land edge.
+local function safeFootprint(c,p,yaw)
+	local d=direction(yaw); local side=right(d)
+	local rx=math.abs(d.X)*c.t.l/2+math.abs(side.X)*c.t.w/2+.5
+	local rz=math.abs(d.Z)*c.t.l/2+math.abs(side.Z)*c.t.w/2+.5
+	return math.abs(p.X)+rx<=379 and p.Z-rz>=-309 and p.Z+rz<=309
+end
 local function playerStep(c,dt)
+	-- Anchored cars normally cannot fall; restore the last valid pose if displaced.
+	if not safeFootprint(c,c.p,c.yaw) or c.y < -5 then
+		local last=c.lastSafeAudioMapPose
+		if last then c.p=last.p; c.y=last.y; c.yaw=last.yaw
+		else c.p=Vector3.new(0,0,0); c.y=ground(c,c.p) or 3; c.yaw=0 end
+		c.speed=0; c.throttle=0; c.steer=0; c.steerSmooth=0
+		pose(c); c.model:SetAttribute('Speed',0); c.model:SetAttribute('MoggDriveSpeed',0)
+		return
+	end
+	c.lastSafeAudioMapPose={p=c.p,y=c.y,yaw=c.yaw}
 	if c.model:GetAttribute('MoggMissionFreeze') then
 		c.speed=0; c.throttle=0; c.steer=0; c.brake=true; c.steerSmooth=0
 		local target=c.model:GetAttribute('MoggMissionStopPosition')
 		if typeof(target)=='Vector3' then
 			local point=Vector3.new(target.X,c.p.Y,target.Z); local delta=point-c.p
-			if delta.Magnitude>.2 and delta.Magnitude<=16 then local y=ground(c,point); if y and not blocked(c,delta,c.yaw) and not policeObstruction(c,point,c.yaw) then c.p=point; c.y=y; pose(c) end end
+			if delta.Magnitude>.2 and delta.Magnitude<=16 then local y=ground(c,point); if y and safeFootprint(c,point,c.yaw) and not blocked(c,delta,c.yaw) and not policeObstruction(c,point,c.yaw) then c.p=point; c.y=y; pose(c) end end
 		end
 		c.model:SetAttribute('Speed',0); return
 	end
@@ -587,7 +604,7 @@ local function playerStep(c,dt)
 	local turnFactor=clamp(v/7,0,1)/(1+(v/32)^1.2)
 	local yaw=c.yaw-c.steerSmooth*c.t.turn*turnFactor*dt*(c.speed>=0 and 1 or -1)
 	local delta=direction(yaw)*c.speed*dt
-	local p=c.p+delta local y=ground(c,p)
+	local p=c.p+delta local y=safeFootprint(c,p,yaw) and ground(c,p) or nil
 	local policeHit=y and policeObstruction(c,p,yaw)
 	if not y or policeHit or blocked(c,delta,yaw) then
 		if policeHit then collisionAudio(c,math.abs(c.speed),1) end
