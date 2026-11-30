@@ -1248,6 +1248,7 @@ do
 		if not expanded then reset() end
 	end)
 	function minimap.render(dt,h,r,driving)
+		if UIS.TouchEnabled then panel.Position=UDim2.new(1,-12,0,driving and 88 or 48) end
 		panel.Visible=os.clock()>=captureUntil and (not UIS.TouchEnabled or (mobile.map and not menuKind and not gui:GetAttribute('TouchControlsBlocked')))
 		if not expanded or not panel.Visible then reset(); return end
 		local cam=W.CurrentCamera; local root=r; local car=nil
