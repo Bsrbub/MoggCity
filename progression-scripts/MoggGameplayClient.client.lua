@@ -370,7 +370,7 @@ local healthTrack=frame(hotbar,UDim2.fromOffset(212,16),UDim2.fromOffset(198,3),
 local healthFill=frame(healthTrack,UDim2.fromScale(0,0),UDim2.fromScale(1,1),palette.red)
 local hotkeys={Enum.KeyCode.One,Enum.KeyCode.Two,Enum.KeyCode.Three,Enum.KeyCode.Four,Enum.KeyCode.Five,Enum.KeyCode.Six,Enum.KeyCode.Seven}
 local hotIds={'Laser','Jaw','Charge','Stomp','Smash','Brow','Whip'}
-local hotButtons={}; local localCooldown={}; local holding=nil; local holdToken=nil; local nextLaser=0
+local hotButtons={}; local mobile={slot=1,map=false}; local localCooldown={}; local holding=nil; local holdToken=nil; local nextLaser=0
 local short={Laser='LASER',Jaw='JAW',Charge='CHARGE',Stomp='STOMP',Shield='SHIELD',Smash='PUNCH',Brow='LOCK',Whip='GRAPPLE',Dodge='DODGE'}
 local function currentTier(slot)
 	local item=state and C.Items[state.equipped[slot]]; return item and item.tier or 0
@@ -485,7 +485,7 @@ local function cast(id,point)
 end
 local function stopHolding() holding=nil; holdToken=nil; hideBeam() end
 local function startSlot(i,token)
-	local id=hotIds[i]; if id=='Laser' then
+	local id=hotIds[i] or (i==8 and 'Dodge' or i==9 and 'Shield'); if not id then return end; if id=='Laser' then
 		if canCast(id) then holding=id; holdToken=token; nextLaser=os.clock(); if cast(id) then nextLaser=localCooldown[id] end end
 	else cast(id) end
 end
@@ -533,10 +533,16 @@ do
 		if menuKind then closeMenu() else openMenu('Main Menu') end
 	end,palette.line)
 	menuButton.TextSize=12
-	if UIS.TouchEnabled then hud.Size=UDim2.fromOffset(212,154); menuButton.Size=UDim2.fromOffset(194,43); menuButton.TextSize=15 end
+	if UIS.TouchEnabled then
+		mobile.menu=menuButton; menuButton.Position=UDim2.fromOffset(104,3); menuButton.Size=UDim2.fromOffset(65,32); menuButton.TextSize=13
+		hud.Size=UDim2.fromOffset(173,38); hud.BackgroundTransparency=.45
+		cash.Position=UDim2.fromOffset(7,3); cash.Size=UDim2.fromOffset(94,32); cash.TextSize=16
+		for _,obj in ipairs(hud:GetChildren()) do if obj:IsA('GuiObject') and obj~=cash and obj~=menuButton then obj.Visible=false end end
+	end
 end
 local xpTrack=frame(hud,UDim2.fromOffset(99,77),UDim2.fromOffset(104,4),palette.line); xpTrack.ClipsDescendants=true
 local xpFill=frame(xpTrack,UDim2.new(),UDim2.fromScale(0,1),palette.teal)
+if UIS.TouchEnabled then xpTrack.Visible=false end
 local function clearRows()
 	for _,child in ipairs(list:GetChildren()) do if child:IsA('GuiObject') then child:Destroy() end end
 	rowOrder=0
@@ -608,6 +614,15 @@ renderMenu=function()
 	if k=='Main Menu' then
 		modalTitle.Text='MENU'
 		local entries={{'Inventory','INVENTORY'},{'Abilities','ABILITIES'},{'Jobs','CITY JOBS'},{'Progression','PROGRESSION'},{'Bounties','BOUNTIES'},{'Nearby','NEARBY SHOP'},{'Raid','NEARBY RAIDS'},{'Settings','SETTINGS'}}
+		if UIS.TouchEnabled then
+			infoRow('PLAYER STATS',('MOGG %s   /   STATUS %s   /   PSL %s   /   APPEAL %s   /   AURA +%s'):format(tostring(state.level),tostring(state.status or 0),tostring(state.psl or 0),tostring(state.appeal or 0),tostring(state.aura or 0)))
+			local rr=row(48); local b=button(rr,mobile.map and 'HIDE MAP' or 'SHOW MAP',UDim2.fromOffset(5,3),UDim2.new(1,-10,1,-6),function() mobile.map=not mobile.map; closeMenu() end,palette.line); b.ZIndex=13
+			if inCar() then
+				local lights=row(48); local l=button(lights,'TOGGLE HEADLIGHTS',UDim2.fromOffset(5,3),UDim2.new(1,-10,1,-6),function()
+					local event=RS:FindFirstChild('MoggVehicleInput'); if event and event:IsA('RemoteEvent') then event:FireServer('lights') end; closeMenu()
+				end,palette.line); l.ZIndex=13
+			end
+		end
 		for _,entry in ipairs(entries) do
 			local key,title=entry[1],entry[2]
 			if not inCar() or (key~='Inventory' and key~='Abilities') then
@@ -623,7 +638,7 @@ renderMenu=function()
 		local rr=row(64); local b=button(rr,'TOGGLE DAY / NIGHT',UDim2.fromOffset(8,10),UDim2.new(1,-16,0,44),function()
 			local event=RS:FindFirstChild('MoggDayNightEvent'); if event and event:IsA('RemoteEvent') then event:FireServer() end
 		end,palette.line); b.ZIndex=13
-		infoRow('CONTROLS',UIS.TouchEnabled and 'Move with the thumbstick. Drag to look. Tap or hold abilities. Use the on-screen driving controls and tap prompts.' or 'WASD to move. 1–7 abilities, X dodge, V shield, I inventory, B abilities, J jobs, R raids, N radio.')
+		infoRow('CONTROLS',UIS.TouchEnabled and 'Move with the thumbstick. Drag to look. Tap NEXT to select an ability, then tap or hold its attack button. Use the driving arrows and tap prompts.' or 'WASD to move. 1–7 abilities, X dodge, V shield, I inventory, B abilities, J jobs, R raids, N radio.')
 		local back=row(48); local b2=button(back,'BACK TO MENU',UDim2.fromOffset(5,3),UDim2.new(1,-10,1,-6),function() openMenu('Main Menu') end,palette.line); b2.ZIndex=13
 	elseif k=='Progression' then
 		local p=state.progress
@@ -721,18 +736,35 @@ renderMenu=function()
 end
 if UIS.TouchEnabled then
 	hud.Position=UDim2.fromOffset(10,48)
-	hotbar.Size=UDim2.fromOffset(306,126); hotbar.Position=UDim2.new(.60,0,1,-8)
-	energy.Size=UDim2.fromOffset(145,13); energyTrack.Size=UDim2.fromOffset(145,3)
-	hp.Position=UDim2.fromOffset(155,2); hp.Size=UDim2.fromOffset(143,13)
-	healthTrack.Position=UDim2.fromOffset(155,16); healthTrack.Size=UDim2.fromOffset(143,3)
-	for i,v in ipairs(hotButtons) do
-		v.button.Position=UDim2.fromOffset(5+((i-1)%5)*60,23+math.floor((i-1)/5)*50)
-		v.button.Size=UDim2.fromOffset(56,46); v.title.TextSize=11
-		for _,child in ipairs(v.button:GetChildren()) do if child:IsA('TextLabel') and child.Text==tostring(i) then child.Visible=false end end
-	end
-	dodgeHint.Position=UDim2.fromOffset(125,73); dodgeHint.Size=UDim2.fromOffset(82,46); dodgeHint.TextSize=10
-	shieldHint.Position=UDim2.fromOffset(211,73); shieldHint.Size=UDim2.fromOffset(90,46); shieldHint.TextSize=10
-	scalable(hud,820,510); scalable(hotbar,660,390)
+	-- Keep health/energy small and separate from the ability controls.
+	hotbar.Size=UDim2.fromOffset(152,36); hotbar.Position=UDim2.fromOffset(10,91); hotbar.AnchorPoint=Vector2.zero; hotbar.BackgroundTransparency=.55
+	energy.Position=UDim2.fromOffset(6,1); energy.Size=UDim2.fromOffset(140,12); energy.TextSize=9
+	energyTrack.Position=UDim2.fromOffset(6,14); energyTrack.Size=UDim2.fromOffset(140,2)
+	hp.Position=UDim2.fromOffset(6,18); hp.Size=UDim2.fromOffset(140,12); hp.TextSize=10; hp.TextXAlignment=Enum.TextXAlignment.Left
+	healthTrack.Position=UDim2.fromOffset(6,31); healthTrack.Size=UDim2.fromOffset(140,2)
+	for _,v in ipairs(hotButtons) do v.button.Visible=false end
+	dodgeHint.Visible=false; shieldHint.Visible=false
+	mobile.controls=frame(gui,UDim2.new(1,-12,1,-82),UDim2.fromOffset(136,58),palette.base)
+	mobile.controls.AnchorPoint=Vector2.new(1,1); mobile.controls.BackgroundTransparency=1
+	mobile.pick=button(mobile.controls,'NEXT',UDim2.fromOffset(0,9),UDim2.fromOffset(53,42),function()
+		stopHolding()
+		for offset=1,9 do
+			local i=(mobile.slot+offset-1)%9+1; local id=hotIds[i] or (i==8 and 'Dodge' or 'Shield')
+			local stat=combatStats[id]
+			if stat and stat.unlocked then mobile.slot=i; break end
+		end
+	end,palette.line)
+	mobile.pick.BackgroundTransparency=.28; mobile.pick.TextSize=12
+	mobile.attack=button(mobile.controls,'ATTACK',UDim2.fromOffset(60,0),UDim2.fromOffset(76,58),nil,palette.line)
+	mobile.attack.BackgroundTransparency=.25; mobile.attack.TextSize=13; mobile.attack.TextWrapped=true
+	mobile.attack.InputBegan:Connect(function(input)
+		if input.UserInputType==Enum.UserInputType.Touch or input.UserInputType==Enum.UserInputType.MouseButton1 then startSlot(mobile.slot,input) end
+	end)
+	mobile.attack.InputEnded:Connect(function(input) if holdToken==input then stopHolding() end end)
+	mobile.controls.Visible=false
+	pursuit.Position=UDim2.new(.5,0,0,48)
+	notice.Position=UDim2.new(.5,0,.24,0)
+	scalable(hud,700,390); scalable(hotbar,700,390); scalable(mobile.controls,700,390)
 else scalable(hud,850,590); scalable(hotbar,650,550) end
 scalable(pursuit,900,570); scalable(notice,540,500); scalable(modal,650,530); scaleGui()
 local capture=new('Frame',{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.fromRGB(9,12,16),BackgroundTransparency=.04,BorderSizePixel=0,Visible=false,Active=true,ZIndex=50},gui)
@@ -1102,7 +1134,7 @@ do
 	local radarCamera=new('Camera',{Name='RadarCamera',FieldOfView=35},viewport)
 	viewport.CurrentCamera=radarCamera
 	local footer=label(panel,'+ CLINIC  G GYM  M MALL',UDim2.fromOffset(8,174),UDim2.fromOffset(160,14),Enum.Font.GothamBold,palette.muted,Enum.TextXAlignment.Center); footer.TextSize=9
-	if UIS.TouchEnabled then panel.AnchorPoint=Vector2.new(1,0); panel.Position=UDim2.new(1,-12,0,102) end
+	if UIS.TouchEnabled then panel.AnchorPoint=Vector2.new(1,0); panel.Position=UDim2.new(1,-12,0,50); footer.Visible=false end
 	scalable(panel,1000,650); scaleGui()
 	local expanded=true
 	local function registerRect(name,col,z,cx,cz,w,h,unusedHeading)
@@ -1211,12 +1243,12 @@ do
 		origin=nil; scanTime=1; mapClip.Visible=false
 	end
 	toggle.Activated:Connect(function()
-		expanded=not expanded; mapClip.Visible=expanded; footer.Visible=expanded
+		expanded=not expanded; mapClip.Visible=expanded; footer.Visible=expanded and not UIS.TouchEnabled
 		panel.Size=UDim2.fromOffset(176,expanded and 190 or 26); toggle.Text=expanded and '−' or '+'
 		if not expanded then reset() end
 	end)
 	function minimap.render(dt,h,r,driving)
-		panel.Visible=os.clock()>=captureUntil
+		panel.Visible=os.clock()>=captureUntil and (not UIS.TouchEnabled or (mobile.map and not menuKind and not gui:GetAttribute('TouchControlsBlocked')))
 		if not expanded or not panel.Visible then reset(); return end
 		local cam=W.CurrentCamera; local root=r; local car=nil
 		if driving and h and h.SeatPart and h.SeatPart.Parent then car=h.SeatPart.Parent; root=car.PrimaryPart or r end
@@ -1757,7 +1789,7 @@ scalable(vehicleHealth,850,590); scaleGui()
 local function drawVehicleHealth(h,driving)
 	local seat=driving and h and h.SeatPart; local car=seat and seat.Parent
 	local maximum=car and tonumber(car:GetAttribute('MoggVehicleMaxHealth')) or nil
-	vehicleHealth.Visible=maximum~=nil and maximum>0 and not capture.Visible
+	vehicleHealth.Visible=maximum~=nil and maximum>0 and not capture.Visible and not UIS.TouchEnabled
 	if not vehicleHealth.Visible then return end
 	local value=math.clamp(tonumber(car:GetAttribute('MoggVehicleHealth')) or maximum,0,maximum)
 	local ratio=value/maximum
@@ -1977,7 +2009,7 @@ end
 Run.RenderStepped:Connect(function(dt)
 	local now=os.clock(); local char,h,r=rig(); local driving=inCar()
 	jobUI.render(now,driving)
-	hud.Visible=not jobUI.cinematic
+	hud.Visible=not jobUI.cinematic and not capture.Visible
 	drawVehicleHealth(h,driving)
 	if state and combatPerks then state.energy=math.min(100,state.energy+dt*combatPerks.regen*((state.disrupted or 0)>(now-lastStateAt) and .25 or 1)) end
 	if driving and (menuKind=='Inventory' or menuKind=='Abilities') then closeMenu() end
@@ -1985,7 +2017,19 @@ Run.RenderStepped:Connect(function(dt)
 	local frozen=state and state.job and state.job.frozen
 	local blockedControls=not not (menuKind or frozen or jobUI.circuitOpen or jobUI.activityOpen or jobUI.timingOpen or capture.Visible)
 	if gui:GetAttribute('TouchControlsBlocked')~=blockedControls then gui:SetAttribute('TouchControlsBlocked',blockedControls) end
-	hotbar.Visible=not driving and not menuKind and not frozen and not jobUI.circuitOpen and not jobUI.activityOpen and not jobUI.timingOpen and not jobUI.routeHud and not capture.Visible; crosshair.Visible=not driving and not frozen and not menuKind and not jobUI.circuitOpen and not jobUI.activityOpen and not jobUI.timingOpen and not jobUI.routeHud and not capture.Visible and state~=nil
+	if UIS.TouchEnabled then
+		local combatVisible=not driving and not blockedControls and not jobUI.routeHud and not jobUI.cinematic and h~=nil and h.Health>0 and state~=nil
+		mobile.controls.Visible=combatVisible
+		local id=hotIds[mobile.slot] or (mobile.slot==8 and 'Dodge' or 'Shield')
+		local stat=combatStats[id]
+		if not holding and (not stat or not stat.unlocked) then
+			for i=1,9 do local candidate=hotIds[i] or (i==8 and 'Dodge' or 'Shield'); if combatStats[candidate] and combatStats[candidate].unlocked then mobile.slot=i; id=candidate; stat=combatStats[id]; break end end
+		end
+		local remain=math.max(0,(localCooldown[id] or 0)-now)
+		mobile.attack.Text=(short[id] or id)..(remain>.1 and string.format('\n%.1fs',remain) or '')
+		mobile.attack.BackgroundTransparency=(stat and stat.unlocked and remain<=.1 and state and state.energy>=stat.energy) and .25 or .55
+	end
+	hotbar.Visible=not driving and not menuKind and not frozen and not jobUI.circuitOpen and not jobUI.activityOpen and not jobUI.timingOpen and not jobUI.routeHud and not capture.Visible; crosshair.Visible=not driving and not frozen and not menuKind and not jobUI.circuitOpen and not jobUI.activityOpen and not jobUI.timingOpen and not jobUI.routeHud and not capture.Visible and state~=nil and (not UIS.TouchEnabled or mobile.controls.Visible)
 	if holding and (not r or not h or h.Health<=0 or driving or frozen or menuKind or jobUI.circuitOpen or jobUI.activityOpen or jobUI.timingOpen or capture.Visible) then stopHolding() end
 	if crosshair.Visible then
 		local cam=W.CurrentCamera; if cam then local vp=cam.ViewportSize; local cursor=not UIS.TouchEnabled and UIS.MouseEnabled and UIS.MouseBehavior==Enum.MouseBehavior.Default and UIS:GetMouseLocation() or Vector2.new(vp.X*.5,vp.Y*.5); crosshair.Position=UDim2.fromOffset(cursor.X,cursor.Y) end
