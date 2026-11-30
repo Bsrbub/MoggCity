@@ -176,20 +176,18 @@ end)
 -- Dedicated multi-touch input: different fingers can steer and accelerate.
 local touchRoot=Instance.new("Frame"); touchRoot.Name="DrivingControls"; touchRoot.Size=UDim2.fromScale(1,1); touchRoot.BackgroundTransparency=1; touchRoot.Visible=UIS.TouchEnabled; touchRoot.Parent=gui
 local function touchButton(title,x,y,w,h,key,command)
-	local b=Instance.new("TextButton"); b.Name=title; b.Text=title; b.AnchorPoint=Vector2.new(x==0 and 0 or 1,1); b.Position=UDim2.new(x,y,1,-w); b.Size=UDim2.fromOffset(h,50); b.BackgroundColor3=Color3.fromRGB(30,30,30); b.BackgroundTransparency=.13; b.TextColor3=Color3.fromRGB(245,245,245); b.Font=Enum.Font.GothamBold; b.TextSize=15; b.Parent=touchRoot
+	local b=Instance.new("TextButton"); b.Name=title; b.Text=title; b.AnchorPoint=Vector2.new(x==0 and 0 or 1,1); b.Position=UDim2.new(x,y,1,-w); b.Size=UDim2.fromOffset(h,48); b.BackgroundColor3=Color3.fromRGB(30,30,30); b.BackgroundTransparency=.37; b.TextColor3=Color3.fromRGB(245,245,245); b.Font=Enum.Font.GothamBold; b.TextSize=15; b.Parent=touchRoot
 	local c=Instance.new("UICorner"); c.CornerRadius=UDim.new(0,7); c.Parent=b
 	if key then
 		b.InputBegan:Connect(function(input) if input.UserInputType==Enum.UserInputType.Touch or input.UserInputType==Enum.UserInputType.MouseButton1 then touchInputs[input]=key end end)
 		b.InputEnded:Connect(function(input) touchInputs[input]=nil end)
 	else b.Activated:Connect(function() if active then remote:FireServer(command) end end) end
 end
-touchButton("LEFT",0,12,16,68,"left")
-touchButton("RIGHT",0,88,16,68,"right")
-touchButton("GAS",1,-12,73,74,"forward")
-touchButton("REVERSE",1,-12,16,74,"back")
-touchButton("BRAKE",1,-94,16,74,"brake")
-touchButton("EXIT",1,-12,130,74,nil,"exit")
-touchButton("LIGHTS",1,-94,130,74,nil,"lights")
+touchButton("<",0,12,12,58,"left")
+touchButton(">",0,76,12,58,"right")
+touchButton("GAS",1,-12,12,64,"forward")
+touchButton("REV",1,-82,12,64,"back")
+touchButton("EXIT",1,-12,76,64,nil,"exit")
 UIS.InputEnded:Connect(function(input) touchInputs[input]=nil end)
 UIS.WindowFocusReleased:Connect(function() table.clear(touchInputs); for key in pairs(inputs) do inputs[key]=false end end)
 local function pressed(key)
@@ -219,7 +217,8 @@ local function seated(isSeated,seat)
 	if UIS.TouchEnabled then
 		local tg=player.PlayerGui:FindFirstChild("TouchGui")
 		if tg and tg:IsA("ScreenGui") then touchGuiState={gui=tg,enabled=tg.Enabled}; tg.Enabled=false end
-		panel.AnchorPoint=Vector2.new(.5,1); panel.Position=UDim2.new(.5,0,1,-8); panel.Size=UDim2.fromOffset(150,66); hint.Visible=false
+		panel.AnchorPoint=Vector2.new(.5,1); panel.Position=UDim2.new(.5,0,1,-8); panel.Size=UDim2.fromOffset(114,34); panel.BackgroundTransparency=.6; hint.Visible=false; name.Visible=false
+		speed.Position=UDim2.fromOffset(4,2); speed.Size=UDim2.fromOffset(106,30); speed.TextSize=14; speed.TextXAlignment=Enum.TextXAlignment.Center
 	end
 	refreshLabels() startVisual(m) startCamera(Workspace.CurrentCamera)
 	bind("MoggForward","forward","▲",Enum.KeyCode.W,UDim2.new(1,-95,1,-200))
@@ -248,9 +247,17 @@ RunService.Heartbeat:Connect(function(dt)
 	touchRoot.Visible=UIS.TouchEnabled and not blocked
 	panel.Visible=not blocked
 	if blocked then table.clear(touchInputs) end
-	speed.Text=tostring(math.floor(math.abs(tonumber(active:GetAttribute("Speed")) or 0)+.5)).." studs/s"
+	local value=math.floor(math.abs(tonumber(active:GetAttribute("Speed")) or 0)+.5)
+	if UIS.TouchEnabled then
+		local max=tonumber(active:GetAttribute("MoggVehicleMaxHealth")) or 0
+		local hp=tonumber(active:GetAttribute("MoggVehicleHealth")) or max
+		speed.Text=tostring(value).." studs/s"..(max>0 and hp<max and (" | "..math.floor(hp/max*100).."%") or "")
+		speed.TextSize=max>0 and hp<max and 11 or 14
+	else speed.Text=tostring(value).." studs/s" end
 	elapsed+=dt if elapsed<0.1 then return end elapsed=0
 	local throttle=(pressed("forward") and 1 or 0)-(pressed("back") and 1 or 0)
 	local steer=(pressed("right") and 1 or 0)-(pressed("left") and 1 or 0)
-	remote:FireServer("input",throttle,steer,pressed("brake"))
+	local brake=pressed("brake") or (pressed("forward") and pressed("back"))
+	if UIS.TouchEnabled and pressed("back") and not pressed("forward") and (tonumber(active:GetAttribute("Speed")) or 0)>1 then throttle=0; brake=true end
+	remote:FireServer("input",throttle,steer,brake)
 end)
