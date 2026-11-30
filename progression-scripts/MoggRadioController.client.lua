@@ -1,4 +1,4 @@
--- MOGG CITY 2.6.4 | Minimal radio and silent indoor UI
+-- MOGG CITY 2.7 | Minimal radio and silent indoor UI
 local Players=game:GetService("Players")
 local RS=game:GetService("ReplicatedStorage")
 local SS=game:GetService("SoundService")
@@ -44,7 +44,7 @@ local oldGui=pg:FindFirstChild("MoggRadioHUD"); if oldGui then oldGui:Destroy() 
 local group=Instance.new("SoundGroup"); group.Name="MoggMusic"; group.Volume=.55; group.Parent=SS
 local sound=Instance.new("Sound"); sound.Name="MoggRadioPlayback"; sound.SoundGroup=group; sound.Volume=0; sound.Parent=SS
 local gui=Instance.new("ScreenGui"); gui.Name="MoggRadioHUD"; gui.ResetOnSpawn=false; gui.DisplayOrder=21; gui.Parent=pg
-local panel=Instance.new("TextButton"); panel.Name="NextStation"; panel.AnchorPoint=Vector2.new(1,.5); panel.Position=UDim2.new(1,-12,.5,0); panel.Size=UDim2.fromOffset(168,34); panel.BackgroundColor3=Color3.fromRGB(21,27,32); panel.TextColor3=Color3.fromRGB(235,230,220); panel.Font=Enum.Font.GothamBold; panel.TextSize=13; panel.Visible=false; panel.Parent=gui
+local panel=Instance.new("TextButton"); panel.Name="NextStation"; panel.AnchorPoint=Vector2.new(1,.5); panel.Position=UDim2.new(1,-12,.5,0); panel.Size=UDim2.fromOffset(168,34); panel.BackgroundColor3=Color3.fromRGB(24,24,24); panel.TextColor3=Color3.fromRGB(245,245,245); panel.Font=Enum.Font.GothamBold; panel.TextSize=13; panel.Visible=false; panel.Parent=gui
 local corner=Instance.new("UICorner"); corner.CornerRadius=UDim.new(0,8); corner.Parent=panel
 local selected=1; local current=0; local started=0; local playing=false; local ended=false
 local floors={}
@@ -122,7 +122,8 @@ while gui.Parent do
  local building=not driving and inside() or 0
  local desired=driving and selected or building
  panel.Visible=driving
- panel.Text=selected==0 and "RADIO OFF  [N] >" or stations[selected][1].."  [N] >"
+ if UIS.TouchEnabled then panel.AnchorPoint=Vector2.new(.5,0); panel.Position=UDim2.new(.5,0,0,102); panel.Size=UDim2.fromOffset(150,34) end
+ panel.Text=selected==0 and (UIS.TouchEnabled and "RADIO OFF >" or "RADIO OFF [N] >") or stations[selected][1]..(UIS.TouchEnabled and " >" or " [N] >")
  if current~=desired then
   if current>0 then stop(true) end
   if desired>0 and os.clock()>=(lastRetry[desired] or 0) then start(desired); lastRetry[desired]=os.clock()+.5 end
