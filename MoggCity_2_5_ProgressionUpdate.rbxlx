@@ -2957,20 +2957,45 @@ combatFeedback.label.TextSize=19; combatFeedback.label.TextStrokeTransparency=.2
 -- Feedback sounds use built-in files; spatial environmental sounds use
 -- Creator Store assets. If an asset cannot load, it does not block gameplay.
 combatFeedback.sounds={
-	laser={'electronicpingshort.wav',.12,1.65},heavy={'action_jump.mp3',.35,.72},hit={'button.wav',.3,.75},ko={'electronicpingshort.wav',.45,.78},guard={'electronicpingshort.wav',.35,1.2},mog={'electronicpingshort.wav',.35,1.05},
-	click={'button.wav',.18,1.4},open={'electronicpingshort.wav',.18,1.35},cash={'electronicpingshort.wav',.35,1.45},success={'electronicpingshort.wav',.4,1.1},fail={'electronicpingshort.wav',.28,.6},alarm={'electronicpingshort.wav',.45,.72},warning={'electronicpingshort.wav',.27,.85},photo={'button.wav',.3,1.8},task={'button.wav',.25,1.12},door={'rbxassetid://9114143099',.23,1.15},crash={'action_jump.mp3',.38,.55},hurt={'button.wav',.35,.55},dodge={'action_jump.mp3',.24,1.35},collect={'electronicpingshort.wav',.25,1.6}
+	-- Creator Store / Pro Sound Effects: separate air swings, physical impacts and energy.
+	laser={'rbxassetid://9118792735',.19,.96,.78},heavy={'rbxassetid://9120729005',.27,.86,.55},hit={'rbxassetid://9119060148',.36,1.04,.5},
+	jaw={'rbxassetid://9126229716',.32,.82,.62},stomp={'rbxassetid://9120729973',.35,.77,.9},charge={'rbxassetid://9126229490',.26,.94,.65},
+	energy={'rbxassetid://9119902088',.20,.80,.62},ko={'rbxassetid://9117971909',.43,.86,.78},guard={'rbxassetid://9119902088',.18,.88,.55},mog={'electronicpingshort.wav',.26,1.05},
+	click={'button.wav',.18,1.4},open={'electronicpingshort.wav',.18,1.35},cash={'electronicpingshort.wav',.35,1.45},success={'electronicpingshort.wav',.4,1.1},fail={'electronicpingshort.wav',.28,.6},alarm={'electronicpingshort.wav',.45,.72},warning={'electronicpingshort.wav',.27,.85},photo={'button.wav',.3,1.8},task={'button.wav',.25,1.12},door={'rbxassetid://9114143099',.23,1.15},crash={'rbxassetid://8125594257',.38,.94,.9},hurt={'rbxassetid://9119060148',.22,.84,.48},dodge={'rbxassetid://9126229715',.23,1.12,.48},collect={'electronicpingshort.wav',.25,1.6}
 }
+combatFeedback.activeSounds={}
 function combatFeedback.sound(kind,position)
-	local now=os.clock(); if now-(combatFeedback.last[kind] or -10)<(kind=='laser' and .22 or .12) then return end
-	combatFeedback.last[kind]=now
 	local data=combatFeedback.sounds[kind]; if not data then return end
+	local now=os.clock()
+	local spatial=typeof(position)=='Vector3'
+	local key=kind..(spatial and ':world' or ':local')
+	local interval=kind=='laser' and .8 or (kind=='hit' or kind=='hurt') and .32 or .16
+	if now-(combatFeedback.last[key] or -10)<interval then return end
+	combatFeedback.last[key]=now
+	-- Never stack another copy of the same combat effect on its own tail.
+	local old=combatFeedback.activeSounds[key]
+	if old and old.Parent then old:Stop(); old:Destroy() end
 	local sound=Instance.new('Sound'); sound.Name='Mogg_'..kind
 	sound.SoundId=data[1]:find('rbxassetid://',1,true) and data[1] or 'rbxasset://sounds/'..data[1]
-	sound.Volume=data[2]; sound.PlaybackSpeed=data[3]
-	if typeof(position)=='Vector3' then
+	sound.Volume=data[2]*(spatial and .68 or 1)
+	local variation=(kind=='hit' or kind=='hurt' or kind=='heavy' or kind=='jaw') and (.94+math.random()*.12) or 1
+	sound.PlaybackSpeed=data[3]*variation
+	if data[4] then
+		local eq=Instance.new('EqualizerSoundEffect'); eq.LowGain=kind=='laser' and 0 or 3; eq.MidGain=-1; eq.HighGain=kind=='laser' and -5 or -3; eq.Parent=sound
+	end
+	local owner
+	if spatial then
 		local anchor=Instance.new('Part'); anchor.Name='MoggSoundAnchor'; anchor.Size=Vector3.new(.1,.1,.1); anchor.Transparency=1; anchor.Anchored=true; anchor.CanCollide=false; anchor.CanTouch=false; anchor.CanQuery=false; anchor.Position=position; anchor.Parent=fxRoot
-		sound.RollOffMinDistance=8; sound.RollOffMaxDistance=85; sound.Parent=anchor; Debris:AddItem(anchor,4)
-	else sound.Parent=gui; Debris:AddItem(sound,4) end
+		sound.RollOffMinDistance=5; sound.RollOffMaxDistance=65; sound.Parent=anchor; owner=anchor
+	else sound.Parent=gui; owner=sound end
+	combatFeedback.activeSounds[key]=sound
+	-- Trim long sample tails and fade rather than sharply cutting the waveform.
+	if data[4] then
+		task.delay(data[4],function()
+			if sound.Parent then Tween:Create(sound,TweenInfo.new(.12),{Volume=0}):Play() end
+		end)
+		Debris:AddItem(owner,data[4]+.16)
+	else Debris:AddItem(owner,4) end
 	sound:Play()
 end
 do
@@ -2984,17 +3009,53 @@ do
 	end)
 	local ambient=Instance.new('Sound'); ambient.Name='MoggCityAmbience'; ambient.SoundId='rbxassetid://9112757705'; ambient.Looped=true; ambient.Volume=.13; ambient.Parent=gui; ambient:Play()
 	local tracked={}; local scan=0
+	-- Dedicated idle and running loops. Pitch stays near the recorded range.
+	local engineProfiles={
+		Sedan={idle=83837581406857,drive=6667206432,pitch=.90,max=44},
+		SUV={idle=83837581406857,drive=6667206432,pitch=.78,max=40},
+		Van={idle=83837581406857,drive=6667206432,pitch=.72,max=35},
+		SportsCar={idle=83837581406857,drive=6667206432,pitch=1.04,max=56},
+		MoggPoliceCruiser={idle=83837581406857,drive=6667206432,pitch=.87,max=64}
+	}
 	local function loop(parent,name,id,maxDistance)
-		local snd=Instance.new('Sound'); snd.Name=name; snd.SoundId='rbxassetid://'..id; snd.Looped=true; snd.Volume=0; snd.RollOffMinDistance=10; snd.RollOffMaxDistance=maxDistance; snd.Parent=parent; snd:Play(); return snd
+		local snd=Instance.new('Sound'); snd.Name=name; snd.SoundId='rbxassetid://'..id; snd.Looped=true; snd.Volume=0; snd.RollOffMinDistance=6; snd.RollOffMaxDistance=maxDistance; snd.Parent=parent; snd:Play(); return snd
+	end
+	local function engineLayer(parent,name,id,profile)
+		local snd=loop(parent,name,id,80); snd.PlaybackSpeed=profile.pitch
+		local eq=Instance.new('EqualizerSoundEffect'); eq.LowGain=3; eq.MidGain=-2; eq.HighGain=-7; eq.Parent=snd
+		return snd
 	end
 	local function clear(m)
 		local item=tracked[m]; if not item then return end
 		for _,snd in pairs(item.sounds) do snd:Destroy() end; tracked[m]=nil
 	end
 	Run.Heartbeat:Connect(function(dt)
-		scan+=dt; if scan<.3 then return end; scan=0
+		scan+=dt
+		-- Interpolate audio continuously, even though server speed arrives in snapshots.
+		for m,item in pairs(tracked) do
+			if not m.Parent then clear(m)
+			elseif item.profile then
+				local alpha=1-math.exp(-math.min(dt,.1)*8)
+				item.speed+=(item.targetSpeed-item.speed)*alpha
+				for key,snd in pairs(item.sounds) do
+					if key=='idle' or key=='engine' then
+						local level=math.clamp(item.speed/16,0,1)
+						local rev=math.clamp(item.speed/item.profile.max,0,1.15)
+						-- Soft gear-like RPM drops, no extreme chipmunk pitch.
+						local gear=math.min(3,math.floor(rev*3))
+						local rpm=math.clamp(rev*3-gear,0,1)
+						local volume=item.audible*(key=='idle' and (.16*(1-level)+.025*level) or .21*level)
+						snd.Volume+=(volume-snd.Volume)*alpha
+						local pitch=item.profile.pitch*(key=='idle' and (.92+.12*level) or (.94+.26*rpm+.05*gear))
+						snd.PlaybackSpeed+=(pitch-snd.PlaybackSpeed)*alpha
+					end
+				end
+			end
+		end
+		if scan<.3 then return end; scan=0
 		if not gui.Parent then for m in pairs(tracked) do clear(m) end; return end
-		local _,_,r=rig(); if not r then return end
+		local _,h,r=rig(); if not r then for m in pairs(tracked) do clear(m) end; return end
+		local ownCar=h and h.SeatPart and h.SeatPart.Parent
 		local candidates={}
 		for _,folderName in ipairs({'MoggTraffic','MoggPoliceAir'}) do
 			local folder=W:FindFirstChild(folderName)
@@ -3002,30 +3063,33 @@ do
 				if m:IsA('Model') and m.PrimaryPart then
 					local d=(m.PrimaryPart.Position-r.Position).Magnitude
 					local air=m:GetAttribute('MoggPoliceAir')==true
-					if d<(air and 270 or 110) then candidates[#candidates+1]={m=m,d=d,air=air} end
+					if (air or m:GetAttribute('VehicleMode')~='Parked' or m==ownCar) and d<(air and 270 or 85) then candidates[#candidates+1]={m=m,d=d,air=air,own=m==ownCar} end
 				end
 			end end
 		end
-		table.sort(candidates,function(a,b) return a.d<b.d end)
+		table.sort(candidates,function(a,b) if a.own~=b.own then return a.own end; return a.d<b.d end)
 		local seen={}
-		for i=1,math.min(10,#candidates) do
+		for i=1,math.min(5,#candidates) do
 			local q=candidates[i]; local m=q.m; local primary=m.PrimaryPart; seen[m]=true
 			local item=tracked[m]
 			if not item then
 				item={sounds={},impact=m:GetAttribute('MoggHardImpact') or 0}; tracked[m]=item
 				if q.air then item.sounds.rotor=loop(primary,'MoggRotor',9113417360,270)
 				else
-					item.sounds.engine=loop(primary,'MoggEngine',6667206505,105)
+					local profile=engineProfiles[m.Name] or engineProfiles.Sedan
+					item.profile=profile; item.speed=math.abs(tonumber(m:GetAttribute('MoggDriveSpeed')) or tonumber(m:GetAttribute('Speed')) or 0); item.targetSpeed=item.speed; item.audible=0
+					item.sounds.idle=engineLayer(primary,'MoggEngineIdle',profile.idle,profile)
+					item.sounds.engine=engineLayer(primary,'MoggEngineDrive',profile.drive,profile)
 					if m:GetAttribute('MoggPoliceTarget') then item.sounds.siren=loop(primary,'MoggSiren',251931527,140) end
 				end
 			end
 			local speed=math.abs(tonumber(m:GetAttribute('MoggDriveSpeed')) or tonumber(m:GetAttribute('Speed')) or 0)
-			if item.sounds.engine then
-				local moving=m:GetAttribute('VehicleMode')~='Parked'
-				item.sounds.engine.Volume=moving and (.08+math.min(speed/65,1)*.18) or 0
-				item.sounds.engine.PlaybackSpeed=.7+math.min(speed/55,1.4)*.85
+			if item.profile then
+				item.targetSpeed=speed
+				item.audible=q.own and 1 or .35*math.clamp(1-q.d/100,0,1)
+				if m:GetAttribute('VehicleMode')=='Parked' and not q.own then item.audible=0 end
 			end
-			if item.sounds.siren then item.sounds.siren.Volume=.27 end
+			if item.sounds.siren then item.sounds.siren.Volume=.18 end
 			if item.sounds.rotor then item.sounds.rotor.Volume=.35 end
 			local impact=m:GetAttribute('MoggHardImpact') or 0
 			if impact~=item.impact then item.impact=impact; combatFeedback.sound('crash',primary.Position) end
@@ -3050,17 +3114,25 @@ gui.Destroying:Connect(function() Run:UnbindFromRenderStep('MoggCombatFeedback')
 local function transient(kind,a,b,t,sourceId)
 	if fxCount>=42 or typeof(a)~='Vector3' or typeof(b)~='Vector3' then return end
 	if kind=='DoorOpen' or kind=='DoorClose' then combatFeedback.sound('door',a); return end
-	local soundKind=kind=='Laser' or kind=='PoliceLaser' or kind=='TurretLaser' and 'laser' or nil
+	local soundKind
 	if kind=='Laser' or kind=='PoliceLaser' or kind=='TurretLaser' then soundKind='laser'
-	elseif kind=='Jaw' or kind=='Smash' or kind=='Charge' or kind=='Stomp' or kind=='TurretPulse' or kind=='PoliceAreaHit' or kind=='PoliceHit' then soundKind='heavy'
+	elseif kind=='Jaw' then soundKind='jaw'
+	elseif kind=='Charge' or kind=='Whip' then soundKind='charge'
+	elseif kind=='Stomp' or kind=='PoliceAreaHit' or kind=='TurretPulse' then soundKind='stomp'
+	elseif kind=='Smash' or kind=='PoliceHit' then soundKind='heavy'
 	elseif kind=='Dodge' then soundKind='dodge'
-	elseif kind=='Shield' or kind=='Brow' or kind=='Whip' then soundKind='guard'
+	elseif kind=='Shield' then soundKind='guard'
+	elseif kind=='Brow' then soundKind='energy'
 	elseif kind=='Mog' then soundKind='mog'
 	elseif kind:find('Warn',1,true) or kind:find('Lock',1,true) and kind:sub(1,6)=='Police' then soundKind='warning'
 	elseif kind=='JobPhoto' then soundKind='photo'
 	elseif kind=='JobMiss' then soundKind='fail'
 	elseif kind:sub(1,3)=='Job' then soundKind='task' end
-	if type(soundKind)=='string' then combatFeedback.sound(soundKind,sourceId==player.UserId and nil or a) end
+	if soundKind then
+		if sourceId==player.UserId then
+			if kind~='Laser' then combatFeedback.sound(soundKind) end -- local laser is handled once in the FX event
+		else combatFeedback.sound(soundKind,a) end
+	end
 	if kind=='PoliceAimLock' then
 		local p=fxPart('PoliceAimLock',Color3.fromRGB(255,87,68)); fxCount+=1
 		beam(p,a,b,.30,palette.red); p.Transparency=.14
@@ -3136,7 +3208,8 @@ local hitCount=0; local hitFlash=0
 local function damageNumber(pos,damage,defeated)
 	if typeof(pos)~='Vector3' or type(damage)~='number' then return end
 	local now=os.clock(); hitFlash=now+.18
-	combatFeedback.sound(defeated and 'ko' or 'hit')
+	if defeated then combatFeedback.sound('ko')
+	elseif holding~='Laser' then combatFeedback.sound('hit') end
 	combatFeedback.shake=math.max(combatFeedback.shake,defeated and .027 or math.min(.016,.004+damage*.00013))
 	combatFeedback.chain=now-combatFeedback.chainAt<1.6 and combatFeedback.chain+1 or 1; combatFeedback.chainAt=now
 	if defeated then combatFeedback.show('MOGGED / KO',palette.gold)
