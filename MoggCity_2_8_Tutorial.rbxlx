@@ -2668,7 +2668,7 @@ do
 		{title='COSMETICS & UPGRADES',body='Open Menu > Inventory. Equip owned cosmetics; stronger tiers improve your stats and powers. No purchase is required.',next='NEXT'},
 		{title='VISIT A SHOP',body=touch and 'Use the minimap to find a shop. Walk inside and tap its prompt. Buy upgrades with cash.' or 'Find a shop on the minimap. Walk inside and use the checkout prompt. Buy upgrades with cash.',next='NEXT'},
 		{title='EARN CASH',body='Open Menu > City Jobs. Pick a contract at the correct business. Mogging NPCs also earns cash and XP.',next='NEXT'},
-		{title='DRIVE THE CITY',body=touch and 'Approach a car and tap its entry prompt. Use the arrows, GAS and REV. Tap the radio to switch stations.' or 'Approach a car and use its entry prompt. WASD to drive, Space to brake, F to exit, N to switch radio.',next='NEXT'},
+		{title='DRIVE THE CITY',body=touch and 'Approach a car and tap its entry prompt. Drive a short distance with the arrows and GAS. REV brakes or reverses. Tap the radio to switch stations.' or 'Approach a car and use its entry prompt. Drive a short distance with WASD. Space brakes, F exits, N switches radio.',next='NEXT'},
 		{title='POLICE & RAIDS',body='Crime raises your wanted level. Break police line of sight and survive the search timer. Raids pay more but attract security.',next='FINISH'}
 	}
 	local panel=frame(gui,UDim2.new(.5,0,0,touch and 48 or 101),UDim2.fromOffset(320,125),palette.base)
@@ -2713,7 +2713,10 @@ do
 			end
 			t.lastPosition=pos; t.lastCharacter=char
 			if t.moved>=12 then advance() end
-		elseif t.step==7 and driving then advance() end
+		elseif t.step==7 and driving and not blocked and h and h.SeatPart then
+			local car=h.SeatPart.Parent
+			if car and math.abs(tonumber(car:GetAttribute('MoggDriveSpeed')) or 0)>=5 then advance() end
+		end
 		local step=steps[t.step]
 		panel.Visible=step~=nil and not blocked and h~=nil and h.Health>0 and state~=nil
 		if not panel.Visible then return end
