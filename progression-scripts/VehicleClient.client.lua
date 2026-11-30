@@ -258,6 +258,6 @@ RunService.Heartbeat:Connect(function(dt)
 	local throttle=(pressed("forward") and 1 or 0)-(pressed("back") and 1 or 0)
 	local steer=(pressed("right") and 1 or 0)-(pressed("left") and 1 or 0)
 	local brake=pressed("brake") or (pressed("forward") and pressed("back"))
-	if UIS.TouchEnabled and pressed("back") and not pressed("forward") and (tonumber(active:GetAttribute("Speed")) or 0)>1 then throttle=0; brake=true end
+	if UIS.TouchEnabled and pressed("back") and not pressed("forward") and (tonumber(active:GetAttribute("MoggDriveSpeed")) or 0)>1 then throttle=0; brake=true end
 	remote:FireServer("input",throttle,steer,brake)
 end)
