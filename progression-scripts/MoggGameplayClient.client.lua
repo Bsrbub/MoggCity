@@ -1350,6 +1350,24 @@ do
 		local eq=Instance.new('EqualizerSoundEffect'); eq.LowGain=3; eq.MidGain=0; eq.HighGain=-4; eq.Parent=snd
 		return snd
 	end
+	local function playCollision(m,primary,own,impact)
+		local speed=impact.Y
+		local kind=impact.Z
+		local force=math.clamp((speed-5)/43,0,1)
+		local sound=Instance.new('Sound'); sound.Name='MoggVehicleCollision'
+		-- Short metal hit for small bumps, metal crunch for props, car crash for high-speed collisions.
+		sound.SoundId='rbxassetid://'..(kind==2 and '9116698826' or speed>=19 and '8125594257' or '9116669896')
+		sound.Volume=(.26+.85*force)*(own and 1.35 or .65)
+		sound.PlaybackSpeed=.94+math.random()*.12
+		sound.RollOffMinDistance=12; sound.RollOffMaxDistance=85
+		sound.Parent=own and gui or primary
+		sound:Play(); Debris:AddItem(sound,5)
+		if speed>=35 and kind~=2 then
+			local glass=Instance.new('Sound'); glass.Name='MoggCollisionGlass'; glass.SoundId='rbxassetid://8113081527'
+			glass.Volume=(.17+.20*force)*(own and 1 or .6); glass.RollOffMinDistance=12; glass.RollOffMaxDistance=75
+			glass.Parent=own and gui or primary; glass:Play(); Debris:AddItem(glass,5)
+		end
+	end
 	local function clear(m)
 		local item=tracked[m]; if not item then return end
 		for _,snd in pairs(item.sounds) do snd:Destroy() end; tracked[m]=nil
@@ -1369,7 +1387,7 @@ do
 						-- Soft gear-like RPM drops, no extreme chipmunk pitch.
 						local gear=math.min(3,math.floor(rev*3))
 						local rpm=math.clamp(rev*3-gear,0,1)
-						local volume=item.audible*(key=='idle' and (.34*(1-level)+.065*level) or .52*level)
+						local volume=item.audible*(key=='idle' and (.48*(1-level)+.08*level) or .68*level)
 						snd.Volume+=(volume-snd.Volume)*alpha
 						local pitch=item.profile.pitch*(key=='idle' and (.92+.12*level) or (.94+.26*rpm+.05*gear))
 						snd.PlaybackSpeed+=(pitch-snd.PlaybackSpeed)*alpha
@@ -1398,7 +1416,7 @@ do
 			local q=candidates[i]; local m=q.m; local primary=m.PrimaryPart; seen[m]=true
 			local item=tracked[m]
 			if not item then
-				item={sounds={},impact=m:GetAttribute('MoggHardImpact') or 0}; tracked[m]=item
+				item={sounds={},impact=m:GetAttribute('MoggCollisionAudio')}; tracked[m]=item
 				if q.air then item.sounds.rotor=loop(primary,'MoggRotor',9113417360,270)
 				else
 					local profile=engineProfiles[m.Name] or engineProfiles.Sedan
@@ -1411,13 +1429,22 @@ do
 			local speed=math.abs(tonumber(m:GetAttribute('MoggDriveSpeed')) or tonumber(m:GetAttribute('Speed')) or 0)
 			if item.profile then
 				item.targetSpeed=speed
-				item.audible=q.own and 1 or .52*math.clamp(1-q.d/110,0,1)
+				item.audible=q.own and 2.2 or .40*math.clamp(1-q.d/110,0,1)
+				-- Own motor is heard inside the car, independent of chase-camera distance.
+				for key,snd in pairs(item.sounds) do
+					if key=='idle' or key=='engine' then
+						local desiredParent=q.own and gui or primary
+						if snd.Parent~=desiredParent then snd.Parent=desiredParent; if not snd.IsPlaying then snd:Play() end end
+					end
+				end
 				if m:GetAttribute('VehicleMode')=='Parked' and not q.own then item.audible=0 end
 			end
 			if item.sounds.siren then item.sounds.siren.Volume=.18 end
 			if item.sounds.rotor then item.sounds.rotor.Volume=.35 end
-			local impact=m:GetAttribute('MoggHardImpact') or 0
-			if impact~=item.impact then item.impact=impact; combatFeedback.sound('crash',primary.Position) end
+			local impact=m:GetAttribute('MoggCollisionAudio')
+			if typeof(impact)=='Vector3' and impact~=item.impact then
+				item.impact=impact; playCollision(m,primary,q.own,impact)
+			end
 		end
 		for m in pairs(tracked) do if not seen[m] then clear(m) end end
 	end)
