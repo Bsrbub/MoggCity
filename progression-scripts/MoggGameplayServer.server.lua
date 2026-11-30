@@ -564,7 +564,7 @@ local function snapshot(p,s)
 	for id,untilTime in pairs(s.cooldowns) do if untilTime>n then cd[id]=untilTime-n end end
 	return {progress=Jobs.progressSnapshot(s),job=Jobs.snapshot(s,n),raidPoliceETA=s.raidPoliceAt and math.max(0,s.raidPoliceAt-n) or nil,bounties=Bounty.list(p,n),bountySelf=Bounty.active(s,n) and s.bounty.reward or 0,disrupted=math.max(0,(s.disruptedUntil or 0)-n),raceBest=s.d.raceBest or 0,cooldowns=cd,counter=math.max(0,(s.counterUntil or 0)-n),cash=s.d.cash,bank=s.d.bank,owned=s.d.owned,equipped=s.d.equipped,insured=s.d.insured,cars=s.d.cars,tuning=s.d.tuning,wins=s.d.wins,
 		status=status,psl=psl,appeal=appeal,level=C.Level(s.d,s.aura),aura=math.floor(s.aura+.5),energy=math.floor(s.energy+.5),
-		wanted=s.wanted or 0,pursuit=math.max(0,math.ceil(((s.policePhase=='search' and s.policeSearchUntil or s.policePhase=='dispatch' and s.policeDispatchUntil) or 0)-n)),policePhase=s.policePhase,policeIntel=s.policeIntel,policeRadius=100+(s.wanted or 0)*15,arrestProgress=s.policeArrestProgress or 0,airActive=s.policeAir~=nil,airContact=s.policeAir and s.policeAir.contact==true or false,protection=0,
+		wanted=s.wanted or 0,pursuit=s.policePhase=='search' and math.max(0,math.ceil((s.policeSearchUntil or n)-n)) or 0,policeSearchDeadline=s.policePhase=='search' and W:GetServerTimeNow()+math.max(0,(s.policeSearchUntil or n)-n) or nil,policePhase=s.policePhase,policeIntel=s.policeIntel,policeRadius=100+(s.wanted or 0)*15,arrestProgress=s.policeArrestProgress or 0,airActive=s.policeAir~=nil,airContact=s.policeAir and s.policeAir.contact==true or false,protection=0,
 		mission=false,contract=0,capture=s.capture and (s.captureUntil or 0)>n and {cash=s.capture.cash,items=s.capture.items,remaining=math.max(0,s.captureUntil-n),id=s.capture.id} or nil,shield=math.max(0,(s.shieldUntil or 0)-n),buff=math.max(0,(s.buffUntil or 0)-n),saved=s.persist}
 end
 local function send(p,s)
@@ -2432,7 +2432,7 @@ function Jobs.policeSight(p,s,pos,now,close)
 	s.policeIntel=pos; s.policeLastSeen=now
 	if close then s.policeCloseAt=now end
 	if s.policePhase~='pursuit' then
-		s.policePhase='pursuit'; s.policeSearchUntil=nil; s.policeSearchGrace=0
+		s.policePhase='pursuit'; s.policeSearchUntil=nil
 		message(p,'POLICE HAVE VISUAL CONTACT!'); Jobs.policePublish(p,s); send(p,s)
 	end
 end
@@ -2584,7 +2584,7 @@ local function startPursuit(p,s,level)
 	local now=clock()
 	s.wanted=math.clamp(level,1,5); s.policePeak=s.wanted; s.pursuitEnd=0; s.d.pendingPursuit=true
 	s.policePhase='dispatch'; s.policeIntel=posOf(p); s.policeLastSeen=nil; s.policeAirReady=now+8; s.policeAirSearchAt=nil
-	s.policeDispatchUntil=now+12; s.policeDispatchMax=now+50; s.policeSearchUntil=nil; s.policeSearchGrace=0
+	s.policeDispatchUntil=now+12; s.policeDispatchMax=now+50; s.policeSearchUntil=nil
 	s.policeCrimeAt=s.lastAuraGain; s.policeCloseAt=nil; s.policeArrestSince=nil; s.policeArrestProgress=0; s.policeSample=nil
 	s.nextPolice=0; s.nextPoliceCar=0; s.pursuitDriving=false; s.nextPoliceStrike=0; s.nextPoliceWindup=0; s.footPressureUntil=0; s.disruptedUntil=0
 	Jobs.policePublish(p,s)
@@ -2640,7 +2640,7 @@ function Jobs.policeTick(p,s,now)
 		s.policeCrimeAt=s.lastAuraGain
 		if s.policePhase=='search' then
 			s.policePhase='dispatch'; s.policeIntel=pos; s.policeLastSeen=nil
-			s.policeDispatchUntil=now+10; s.policeDispatchMax=now+50; s.policeSearchUntil=nil; s.policeSearchGrace=0; s.nextPolice=0; s.nextPoliceCar=0
+			s.policeDispatchUntil=now+10; s.policeDispatchMax=now+50; s.policeSearchUntil=nil; s.nextPolice=0; s.nextPoliceCar=0
 			message(p,'NEW INCIDENT REPORTED - search interrupted.')
 		end
 	end
@@ -2659,25 +2659,19 @@ function Jobs.policeTick(p,s,now)
 	elseif s.policePhase=='dispatch' then
 		if now>=(s.policeDispatchUntil or now) then
 			if Jobs.policeCoverage(p,s) or now>=(s.policeDispatchMax or now) then
-				s.policePhase='search'; s.policeSearchUntil=now+22+s.wanted*4; s.policeSearchGrace=0
+				s.policePhase='search'; s.policeSearchUntil=now+22+s.wanted*4
 				message(p,'POLICE SEARCHING THE REPORTED AREA.')
-			else
-				-- Keep the display alive while the first patrol is en route.
-				s.policeDispatchUntil=math.min(now+3,s.policeDispatchMax or now)
 			end
 		end
 	elseif s.policePhase=='pursuit' and now-(s.policeLastSeen or -1000)>=5 then
-		s.policePhase='search'; s.policeSearchUntil=now+22+s.wanted*4; s.policeSearchGrace=0
+		s.policePhase='search'; s.policeSearchUntil=now+22+s.wanted*4
 		message(p,'VISUAL CONTACT LOST - stay out of sight.')
 	elseif s.policePhase=='search' and now>=(s.policeSearchUntil or math.huge) then
-		-- Let backup reach the area if every search unit is still en route.
-		-- The bounded grace avoids an endless wanted state on a broken route.
-		if not Jobs.policeCoverage(p,s) and (s.policeSearchGrace or 0)<12 then
-			s.policeSearchGrace=(s.policeSearchGrace or 0)+3; s.policeSearchUntil=now+3; Jobs.policePublish(p,s); return
-		end
+		-- A displayed search deadline is final. Coverage is checked only
+		-- during dispatch, never used to restart an expired star countdown.
 		if s.wanted<=1 then endPursuit(p,s,true); return end
 		s.wanted-=1; s.aura=10+s.wanted*10; s.lastAuraPeak=s.aura
-		s.policeSearchUntil=now+22+s.wanted*4; s.policeSearchGrace=0
+		s.policeSearchUntil=now+22+s.wanted*4
 		-- De-escalate the remaining fleet without using the hidden player's position.
 		local keep={}; local intel=s.policeIntel or Jobs.policeStation()
 		for _,n in pairs(npcs) do if n.police and n.owner==p and not n.security and not n.roomPolice and not n.flight then keep[#keep+1]=n end end
@@ -3663,7 +3657,7 @@ local function trackCars(p,s,now)
 			-- A reported vehicle theft is a new incident, including during search.
 			s.policeIntel=posOf(p); s.policeCrimeAt=s.lastAuraGain
 			s.policePhase='dispatch'; s.policeLastSeen=nil; s.policeSearchUntil=nil
-			s.policeDispatchUntil=now+12; s.policeDispatchMax=now+50; s.policeSearchGrace=0
+			s.policeDispatchUntil=now+12; s.policeDispatchMax=now+50
 			s.nextPolice=0; s.nextPoliceCar=0; Jobs.policePublish(p,s)
 		end
 		message(p,'STOLEN VEHICLE UNLOCKED: '..carType..' / '..s.wanted..' STARS'); changed(p,s)
