@@ -1707,7 +1707,7 @@ RunService.Heartbeat:Connect(function(dt)
 	local throttle=(pressed("forward") and 1 or 0)-(pressed("back") and 1 or 0)
 	local steer=(pressed("right") and 1 or 0)-(pressed("left") and 1 or 0)
 	local brake=pressed("brake") or (pressed("forward") and pressed("back"))
-	if UIS.TouchEnabled and pressed("back") and not pressed("forward") and (tonumber(active:GetAttribute("Speed")) or 0)>1 then throttle=0; brake=true end
+	if UIS.TouchEnabled and pressed("back") and not pressed("forward") and (tonumber(active:GetAttribute("MoggDriveSpeed")) or 0)>1 then throttle=0; brake=true end
 	remote:FireServer("input",throttle,steer,brake)
 end)
 ]]></ProtectedString>
@@ -3060,6 +3060,7 @@ do
 		if not expanded then reset() end
 	end)
 	function minimap.render(dt,h,r,driving)
+		if UIS.TouchEnabled then panel.Position=UDim2.new(1,-12,0,driving and 88 or 48) end
 		panel.Visible=os.clock()>=captureUntil and (not UIS.TouchEnabled or (mobile.map and not menuKind and not gui:GetAttribute('TouchControlsBlocked')))
 		if not expanded or not panel.Visible then reset(); return end
 		local cam=W.CurrentCamera; local root=r; local car=nil
