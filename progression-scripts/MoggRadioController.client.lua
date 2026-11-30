@@ -1,4 +1,4 @@
--- MOGG CITY 2.6.2 | Minimal radio and silent indoor UI
+-- MOGG CITY 2.6.4 | Minimal radio and silent indoor UI
 local Players=game:GetService("Players")
 local RS=game:GetService("ReplicatedStorage")
 local SS=game:GetService("SoundService")
@@ -41,7 +41,7 @@ end
 local pg=p:WaitForChild("PlayerGui")
 for _,name in ipairs({"MoggRadioPlayback","MoggMusic"}) do local old=SS:FindFirstChild(name); if old then old:Destroy() end end
 local oldGui=pg:FindFirstChild("MoggRadioHUD"); if oldGui then oldGui:Destroy() end
-local group=Instance.new("SoundGroup"); group.Name="MoggMusic"; group.Volume=.22; group.Parent=SS
+local group=Instance.new("SoundGroup"); group.Name="MoggMusic"; group.Volume=.55; group.Parent=SS
 local sound=Instance.new("Sound"); sound.Name="MoggRadioPlayback"; sound.SoundGroup=group; sound.Volume=0; sound.Parent=SS
 local gui=Instance.new("ScreenGui"); gui.Name="MoggRadioHUD"; gui.ResetOnSpawn=false; gui.DisplayOrder=21; gui.Parent=pg
 local panel=Instance.new("TextButton"); panel.Name="NextStation"; panel.AnchorPoint=Vector2.new(1,.5); panel.Position=UDim2.new(1,-12,.5,0); panel.Size=UDim2.fromOffset(168,34); panel.BackgroundColor3=Color3.fromRGB(21,27,32); panel.TextColor3=Color3.fromRGB(235,230,220); panel.Font=Enum.Font.GothamBold; panel.TextSize=13; panel.Visible=false; panel.Parent=gui
@@ -141,7 +141,7 @@ while gui.Parent do
     bad[entry[1]]=true; warn("[MoggMusic] Unavailable audio:",entry[1]); advance(current)
    end
   else
-   local target=current>=8 and .42 or 1
+   local target=current>=8 and .168 or 1
    sound.Volume=math.min(target,sound.Volume+.075)
   end
  end
