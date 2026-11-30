@@ -1429,7 +1429,10 @@ do
 			local speed=math.abs(tonumber(m:GetAttribute('MoggDriveSpeed')) or tonumber(m:GetAttribute('Speed')) or 0)
 			if item.profile then
 				item.targetSpeed=speed
-				item.audible=q.own and 2.2 or .40*math.clamp(1-q.d/110,0,1)
+				-- Reduce only the player's motor when music is audible.
+				local radio=game:GetService('SoundService'):FindFirstChild('MoggRadioPlayback')
+				local radioOn=radio and radio:IsA('Sound') and radio.IsPlaying and radio.Volume>.05 and (not radio.SoundGroup or radio.SoundGroup.Volume>.01)
+				item.audible=q.own and (radioOn and .82 or 1.15) or .40*math.clamp(1-q.d/110,0,1)
 				-- Own motor is heard inside the car, independent of chase-camera distance.
 				for key,snd in pairs(item.sounds) do
 					if key=='idle' or key=='engine' then
