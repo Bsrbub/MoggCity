@@ -533,6 +533,7 @@ do
 		if menuKind then closeMenu() else openMenu('Main Menu') end
 	end,palette.line)
 	menuButton.TextSize=12
+	if UIS.TouchEnabled then hud.Size=UDim2.fromOffset(212,154); menuButton.Size=UDim2.fromOffset(194,43); menuButton.TextSize=15 end
 end
 local xpTrack=frame(hud,UDim2.fromOffset(99,77),UDim2.fromOffset(104,4),palette.line); xpTrack.ClipsDescendants=true
 local xpFill=frame(xpTrack,UDim2.new(),UDim2.fromScale(0,1),palette.teal)
@@ -595,6 +596,9 @@ renderMenu=function()
 	local sig=makeSignature(); if sig==signature then return end; signature=sig
 	local previous=list.CanvasPosition; clearRows()
 	local k=menuKind; local jobSite=k:match('^Jobs:(.+)$'); local raidSite=k:match('^Raids:(.+)$')
+	if k~='Main Menu' and k~='Settings' then
+		local rr=row(42); local b=button(rr,'BACK TO MENU',UDim2.fromOffset(5,3),UDim2.new(1,-10,1,-6),function() openMenu('Main Menu') end,palette.line); b.ZIndex=13
+	end
 	modalTitle.Text=raidSite and ((C.ShopNames[raidSite] or raidSite)..' RAIDS') or jobSite and ((C.ShopNames[jobSite] or jobSite)..' JOBS') or k=='Inventory' and 'YOUR COSMETICS' or k=='Abilities' and 'SIGNATURE POWERS' or (C.ShopNames[k] or k)
 	modalSub.Text='CASH '..formatMoney(state.cash)..'   /   BANK '..formatMoney(state.bank)
 	if C.ShopNames[k] and k~='Jobs' then
@@ -847,7 +851,7 @@ do
 				local width=a.kind=='strength' and .20 or a.kind=='smash' and .23 or a.kind=='tune' and .18 or .15
 				targetZone.Position=UDim2.fromScale(math.max(0,a.target-width),0); targetZone.Size=UDim2.fromScale(math.min(1,a.target+width)-math.max(0,a.target-width),1)
 				local value=.5+.46*math.sin((t-a.readyAt)*a.speed+a.phase)
-				cursor.Position=UDim2.new(value,-2,0,0); cursor.BackgroundColor3=ready and math.abs(value-a.target)<=width and palette.green or palette.text
+				cursor.Position=UDim2.new(value,-2,0,0); cursor.BackgroundColor3=ready and math.abs(value-a.target)<=width and Color3.fromRGB(105,245,181) or palette.text
 			end
 			for i,b in ipairs(activityButtons) do
 				local option=a.options[i]; b.Visible=option~=nil and option~=''
@@ -1543,7 +1547,7 @@ local function transient(kind,a,b,t,sourceId)
 	if kind=='PoliceAimLock' then
 		local p=fxPart('PoliceAimLock',Color3.fromRGB(255,87,68)); fxCount+=1
 		beam(p,a,b,.30,palette.red); p.Transparency=.14
-		local zone=fxPart('PoliceAimZone',palette.red); fxCount+=1; beam(zone,a,b,math.clamp(tonumber(t) or 5,2,8)*2,palette.red); zone.Transparency=.88
+		local zone=fxPart('PoliceAimZone',Color3.fromRGB(225,100,88)); fxCount+=1; beam(zone,a,b,math.clamp(tonumber(t) or 5,2,8)*2,Color3.fromRGB(225,100,88)); zone.Transparency=.88
 		Debris:AddItem(p,.65); Debris:AddItem(zone,.65); task.delay(.7,function() fxCount=math.max(0,fxCount-2) end); return
 	end
 	if kind=='PoliceAreaWarn' or kind=='PoliceAreaHit' or kind=='PoliceDisruptWarn' or kind=='PoliceDisruptHit' or kind=='PoliceAreaLock' or kind=='PoliceDisruptLock' then
@@ -1979,6 +1983,8 @@ Run.RenderStepped:Connect(function(dt)
 	if driving and (menuKind=='Inventory' or menuKind=='Abilities') then closeMenu() end
 	if capture.Visible and now>=captureUntil then capture.Visible=false end
 	local frozen=state and state.job and state.job.frozen
+	local blockedControls=not not (menuKind or frozen or jobUI.circuitOpen or jobUI.activityOpen or jobUI.timingOpen or capture.Visible)
+	if gui:GetAttribute('TouchControlsBlocked')~=blockedControls then gui:SetAttribute('TouchControlsBlocked',blockedControls) end
 	hotbar.Visible=not driving and not menuKind and not frozen and not jobUI.circuitOpen and not jobUI.activityOpen and not jobUI.timingOpen and not jobUI.routeHud and not capture.Visible; crosshair.Visible=not driving and not frozen and not menuKind and not jobUI.circuitOpen and not jobUI.activityOpen and not jobUI.timingOpen and not jobUI.routeHud and not capture.Visible and state~=nil
 	if holding and (not r or not h or h.Health<=0 or driving or frozen or menuKind or jobUI.circuitOpen or jobUI.activityOpen or jobUI.timingOpen or capture.Visible) then stopHolding() end
 	if crosshair.Visible then
