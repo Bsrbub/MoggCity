@@ -371,7 +371,7 @@ local healthTrack=frame(hotbar,UDim2.fromOffset(212,16),UDim2.fromOffset(198,3),
 local healthFill=frame(healthTrack,UDim2.fromScale(0,0),UDim2.fromScale(1,1),palette.red)
 local hotkeys={Enum.KeyCode.One,Enum.KeyCode.Two,Enum.KeyCode.Three,Enum.KeyCode.Four,Enum.KeyCode.Five,Enum.KeyCode.Six,Enum.KeyCode.Seven}
 local hotIds={'Laser','Jaw','Charge','Stomp','Smash','Brow','Whip'}
-local hotButtons={}; local mobile={slot=1,map=false}; local localCooldown={}; local holding=nil; local holdToken=nil; local nextLaser=0
+local hotButtons={}; local mobile={slot=1,map=true}; local localCooldown={}; local holding=nil; local holdToken=nil; local nextLaser=0
 local short={Laser='LASER',Jaw='JAW',Charge='CHARGE',Stomp='STOMP',Shield='SHIELD',Smash='PUNCH',Brow='LOCK',Whip='GRAPPLE',Dodge='DODGE'}
 local function currentTier(slot)
 	local item=state and C.Items[state.equipped[slot]]; return item and item.tier or 0
@@ -1209,7 +1209,7 @@ do
 	viewport.CurrentCamera=radarCamera
 	local footer=label(panel,'+ CLINIC  G GYM  M MALL',UDim2.fromOffset(8,174),UDim2.fromOffset(160,14),Enum.Font.GothamBold,palette.muted,Enum.TextXAlignment.Center); footer.TextSize=9
 	if UIS.TouchEnabled then panel.AnchorPoint=Vector2.new(1,0); panel.Position=UDim2.new(1,-12,0,50); footer.Visible=false end
-	scalable(panel,1000,650); scaleGui()
+	if UIS.TouchEnabled then scalable(panel,850,560) else scalable(panel,1000,650) end; scaleGui()
 	local expanded=true
 	local function registerRect(name,col,z,cx,cz,w,h,unusedHeading)
 		-- All rectangles are expressed in world X/Z dimensions; vertical streets
