@@ -510,13 +510,21 @@ local function cleanData(raw)
 	end
 	return d
 end
--- Live servers use a session lease. Studio is intentionally isolated from live saves.
+-- Studio uses a separate test store; never overwrite production profiles.
 local store
-if not Run:IsStudio() then local ok,result=pcall(function() return DS:GetDataStore('MoggGameplay_v1') end); if ok then store=result end end
+local studio=Run:IsStudio()
+local storeName=studio and 'MoggGameplay_StudioTest_v1' or 'MoggGameplay_v1'
+do
+	local ok,result=pcall(function() return DS:GetDataStore(storeName) end)
+	if ok then store=result else warn('[Mogg] DataStore unavailable:',result) end
+end
 local session=game.JobId..':'..Http:GenerateGUID(false)
 local LEASE=180
 local function load(p)
-	if Run:IsStudio() then return C.Starter(),false end
+	if studio and game.GameId==0 then
+		warn('[Mogg] Unpublished place: progress is session-only. Publish a private test experience and enable Studio API access.')
+		return C.Starter(),false
+	end
 	if not store then return nil,false end
 	for i=1,3 do
 		local locked=false
@@ -528,6 +536,14 @@ local function load(p)
 			end)
 		end)
 		if ok and result and result.session==session then return cleanData(result.data),true end
+		if not ok then
+			local err=tostring(result); local lower=err:lower()
+			warn('[Mogg] Profile load attempt '..i..': '..err)
+			if studio and (lower:find('studioaccesstoapisnotallowed',1,true) or lower:find('api access is not enabled',1,true) or lower:find('studio access to api services',1,true) or lower:find('403',1,true)) then
+				warn('[Mogg] Studio API disabled: session-only test. No existing save will be overwritten.')
+				return C.Starter(),false
+			end
+		end
 		if i<3 and p.Parent==Players then task.wait(2*i) end
 	end
 	return nil,false
@@ -540,23 +556,32 @@ local function save(p,s,release)
 		while s.saving and clock()<untilTime do task.wait(.1) end
 		if s.saving then return false end
 	end
-	s.saving=true
+	s.saving=true; s.nextSaveAttempt=clock()+8
+	if p.Parent==Players then p:SetAttribute('MoggSaveStatus','SAVING') end
+	local revision=s.saveRevision or 0
 	local snapshot=cleanData(s.d)
-	local lost=false
-	local ok,result=pcall(function()
-		return store:UpdateAsync('u_'..p.UserId,function(old)
-			if type(old)~='table' or old.session~=session then lost=true; return nil end
-			if release then return {data=snapshot,expires=0} end
-			return {data=snapshot,session=session,expires=os.time()+LEASE}
+	local lost=false; local ok,result
+	for attempt=1,(release and 3 or 2) do
+		ok,result=pcall(function()
+			return store:UpdateAsync('u_'..p.UserId,function(old)
+				if type(old)~='table' or old.session~=session then lost=true; return nil end
+				if release then return {data=snapshot,expires=0} end
+				return {data=snapshot,session=session,expires=os.time()+LEASE}
+			end)
 		end)
-	end)
+		if lost or (ok and result) then break end
+		if attempt<(release and 3 or 2) then task.wait(attempt) end
+	end
 	s.saving=false
 	if not ok or lost or not result then
 		warn('[Mogg] Save failed:',p.UserId, lost and 'lease lost' or tostring(result))
+		if p.Parent==Players then p:SetAttribute('MoggSaveStatus','SAVE FAILED / RETRY') end
 		if lost and p.Parent==Players and not s.closing then s.closing=true; p:Kick('Your profile was opened elsewhere. Please rejoin.') end
 		return false
 	end
-	s.lastSave=clock(); return true
+	s.lastSave=clock(); s.savedRevision=revision
+	if p.Parent==Players then p:SetAttribute('MoggSaveStatus',(s.saveRevision or 0)==revision and (studio and 'TEST SAVED' or 'SAVED') or 'SAVE PENDING') end
+	return true
 end
 local function snapshot(p,s)
 	local status,psl,appeal=C.Stats(s.d)
@@ -582,7 +607,11 @@ local function setLeader(p,s)
 		local v=leader:FindFirstChild(name) or instance('IntValue',name,leader); if v:IsA('IntValue') then v.Value=value end
 	end
 end
-local function changed(p,s) send(p,s); setLeader(p,s) end
+local function changed(p,s)
+	s.saveRevision=(s.saveRevision or 0)+1
+	if s.persist and not s.saving and p.Parent==Players then p:SetAttribute('MoggSaveStatus','SAVE PENDING') end
+	send(p,s); setLeader(p,s)
+end
 -- Shared perks apply on equip and respawn. Preserve HP percentage to prevent swap-healing.
 local function applyPerks(p,s)
 	s.perks=C.Perks(s.d)
@@ -1377,7 +1406,9 @@ do
 		for _,shop in ipairs(shops) do local room=shop.room; if room then
 			local open=false
 			for _,player in ipairs(Players:GetPlayers()) do local pos=posOf(player); if pos then local q=room.cf:PointToObjectSpace(pos); if math.abs(q.X)<room.gap*.75 and math.abs(q.Z-room.d/2)<8 and math.abs(q.Y)<7 then open=true; break end end end
-			if room.open~=open then room.open=open; for _,v in ipairs(room.doors) do
+			if room.open~=open then
+				if room.open~=nil then effect(open and 'DoorOpen' or 'DoorClose',room.entry,room.entry,1) end
+				room.open=open; for _,v in ipairs(room.doors) do
 				v.part.CanCollide=not open; v.part.CanQuery=not open
 				v.part.CFrame=room.cf*CFrame.new(v.side*(room.gap/4+(open and room.gap/2 or 0)),3.9,room.d/2+.08)
 			end end
@@ -2081,12 +2112,29 @@ do
 		-- Entering/leaving a normal car shifts the observed position a few studs.
 		if moved>30+dt*110 then Jobs.cancel(p,s,'Job failed: invalid movement.'); return end
 		j.lastPos=pos; j.lastSample=now
-		if j.id=='Taxi' and car and j.index%2==0 then
-			local speed=math.abs(tonumber(car:GetAttribute('Speed')) or 0)
-			if j.comfortSpeed then local acceleration=math.abs(speed-j.comfortSpeed)/dt; if acceleration>25 then j.comfort=math.max(0,(j.comfort or 100)-math.min(dt,.25)*11); j.comfortAlert='HARSH ACCELERATION / BRAKING'; j.comfortAlertUntil=now+1.2 end end
-			if speed>48 then j.comfort=math.max(0,(j.comfort or 100)-math.min(dt,.25)*5); j.comfortAlert='SPEEDING'; j.comfortAlertUntil=now+1.2 end
-			j.comfortSpeed=speed
-		else j.comfortSpeed=nil end
+		if j.id=='Taxi' and car and j.index%2==0 and not s.sceneFreeze then
+			local speed=math.abs(tonumber(car:GetAttribute('MoggDriveSpeed')) or tonumber(car:GetAttribute('Speed')) or 0)
+			local impact=car:GetAttribute('MoggHardImpact') or 0
+			if not j.comfortSample or j.comfortCar~=car then
+				j.comfortCar=car; j.comfortSample=now; j.comfortSpeed=speed; j.comfortImpact=impact; j.comfortFast=0; j.comfortRough=0; j.comfortCalm=now
+			elseif now-j.comfortSample>=.5 then
+				local elapsed=math.min(1.5,now-j.comfortSample)
+				local acceleration=math.abs(speed-j.comfortSpeed)/math.max(.5,now-j.comfortSample)
+				j.comfortSample=now; j.comfortSpeed=speed
+				j.comfortFast=speed>62 and (j.comfortFast or 0)+elapsed or 0
+				j.comfortRough=acceleration>36 and math.max(speed,j.comfortPrevious or speed)>12 and (j.comfortRough or 0)+elapsed or 0
+				local penalty,reason=0,nil
+				if impact~=j.comfortImpact then penalty=7; reason='COLLISION'
+				elseif j.comfortFast>=2 then penalty=1.5*elapsed; reason='EXCESSIVE SPEED'
+				elseif j.comfortRough>=1 then penalty=2*elapsed; reason='HARSH DRIVING' end
+				j.comfortImpact=impact; j.comfortPrevious=speed
+				if penalty>0 then
+					j.comfort=math.max(0,(j.comfort or 100)-penalty); j.comfortAlert=reason; j.comfortAlertUntil=now+1.8; j.comfortCalm=now
+				elseif now-(j.comfortCalm or now)>=3 then
+					j.comfort=math.min(100,(j.comfort or 100)+1.2*elapsed)
+				end
+			end
+		else j.comfortSample=nil; j.comfortCar=nil; j.comfortPrevious=nil end
 		if (j.id=='Fitness' or j.id=='Strength') and carFor(h) then Jobs.cancel(p,s,'Fitness circuit must be completed on foot.'); return end
 		if j.car and (not j.car.Parent or (tonumber(j.car:GetAttribute('MoggVehicleHealth')) or 1)<=0) then Jobs.cancel(p,s,'Job failed: vehicle destroyed.'); return end
 		if j.car and car~=j.car then
@@ -3039,7 +3087,7 @@ local function playerAdded(p)
 	loading[p]=nil
 	if not ok then
 		warn('[Mogg 2.5] Profile load error for',p.UserId,tostring(d))
-		if Run:IsStudio() then d,persist=C.Starter(),false else d=nil end
+		d=nil -- Unexpected load errors must never replace a saved profile with defaults.
 	end
 	if not d then p:SetAttribute('MoggProfileStatus','Load failed') end
 	if not d then if p.Parent==Players then p:Kick('Unable to safely load Mogg profile. Please rejoin.') end; return end
@@ -3052,7 +3100,7 @@ local function playerAdded(p)
 	local s={d=d,persist=persist,aura=0,energy=100,wanted=0,pursuitEnd=0,mission=d.mission==true,cooldowns={},lastSave=clock(),tokens=24,tokenAt=clock(),spawnProtect=clock()+8}
 	if p.Parent~=Players then save(p,s,true); return end
 	if pendingCapture then s.capture=pendingCapture; s.captureUntil=clock()+6 end
-	states[p]=s; p:SetAttribute('MoggProfileStatus','Ready'); print('[Mogg 2.5] Profile ready:',p.Name); setLeader(p,s)
+	states[p]=s; p:SetAttribute('MoggProfileStatus','Ready'); p:SetAttribute('MoggSaveStatus',persist and (studio and 'TEST SAVED' or 'SAVED') or 'SESSION ONLY'); print('[Mogg 2.5] Profile ready:',p.Name); setLeader(p,s)
 	p.CharacterAdded:Connect(function(char) onCharacter(p,s,char) end)
 	if p.Character then task.spawn(onCharacter,p,s,p.Character) end
 	changed(p,s)
@@ -3768,7 +3816,7 @@ Run.Heartbeat:Connect(function(dt)
 					elseif not s.raidRoom and not s.raidPoliceAt and desired>0 and recent and now>=(s.spawnProtect or 0) and (s.captureUntil or 0)<=now then startPursuit(p,s,desired) end
 				end
 				send(p,s); setLeader(p,s)
-				if s.persist and not s.saving and now-s.lastSave>=60 then s.lastSave=now; task.spawn(save,p,s,false) end
+				if s.persist and not s.saving and now>=(s.nextSaveAttempt or 0) and (now-s.lastSave>=60 or ((s.saveRevision or 0)~=(s.savedRevision or 0) and now-s.lastSave>=15)) then task.spawn(save,p,s,false) end
 			end end
 		for m,d in pairs(drops) do if now-d.created>75 then drops[m]=nil; m:Destroy() end end
 		for k,untilTime in pairs(Bounty.pairCooldown) do if now>=untilTime then Bounty.pairCooldown[k]=nil end end
@@ -3777,4 +3825,4 @@ Run.Heartbeat:Connect(function(dt)
 end)
 remotes:SetAttribute('ServerReady',true)
 RS:SetAttribute('MoggGameplayBoot','2.5: Server ready')
-print('[Mogg 2.5] Gameplay server ready. Studio saves disabled; live profiles use session leases.')
+print('[Mogg 2.5] Gameplay server ready. DataStore:',storeName)
