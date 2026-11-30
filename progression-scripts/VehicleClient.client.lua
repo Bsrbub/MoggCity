@@ -176,7 +176,7 @@ end)
 -- Dedicated multi-touch input: different fingers can steer and accelerate.
 local touchRoot=Instance.new("Frame"); touchRoot.Name="DrivingControls"; touchRoot.Size=UDim2.fromScale(1,1); touchRoot.BackgroundTransparency=1; touchRoot.Visible=UIS.TouchEnabled; touchRoot.Parent=gui
 local function touchButton(title,x,y,w,h,key,command)
-	local b=Instance.new("TextButton"); b.Name=title; b.Text=title; b.AnchorPoint=Vector2.new(x==0 and 0 or 1,1); b.Position=UDim2.new(x,y,1,-w); b.Size=UDim2.fromOffset(h,(key=="left" or key=="right") and 68 or 48); b.BackgroundColor3=Color3.fromRGB(30,30,30); b.BackgroundTransparency=.37; b.TextColor3=Color3.fromRGB(245,245,245); b.Font=Enum.Font.GothamBold; b.TextSize=15; b.Parent=touchRoot
+	local b=Instance.new("TextButton"); b.Name=title; b.Text=title; b.AnchorPoint=Vector2.new(x==0 and 0 or 1,1); b.Position=UDim2.new(x,y,1,-w); b.Size=UDim2.fromOffset(h,(key=="left" or key=="right") and 68 or (key and 64 or 54)); b.BackgroundColor3=Color3.fromRGB(30,30,30); b.BackgroundTransparency=.37; b.TextColor3=Color3.fromRGB(245,245,245); b.Font=Enum.Font.GothamBold; b.TextSize=15; b.Parent=touchRoot
 	local c=Instance.new("UICorner"); c.CornerRadius=UDim.new(0,7); c.Parent=b
 	if key then
 		b.InputBegan:Connect(function(input) if input.UserInputType==Enum.UserInputType.Touch or input.UserInputType==Enum.UserInputType.MouseButton1 then touchInputs[input]=key end end)
@@ -185,9 +185,9 @@ local function touchButton(title,x,y,w,h,key,command)
 end
 touchButton("<",0,12,48,80,"left")
 touchButton(">",0,100,48,80,"right")
-touchButton("GAS",1,-12,12,64,"forward")
-touchButton("REV",1,-82,12,64,"back")
-touchButton("EXIT",1,-12,76,64,nil,"exit")
+touchButton("GAS",1,-12,12,80,"forward")
+touchButton("REV",1,-100,12,80,"back")
+touchButton("EXIT",1,-12,84,80,nil,"exit")
 UIS.InputEnded:Connect(function(input) touchInputs[input]=nil end)
 UIS.WindowFocusReleased:Connect(function() table.clear(touchInputs); for key in pairs(inputs) do inputs[key]=false end end)
 local function pressed(key)

@@ -13,7 +13,7 @@ local stations={
  {"FRAME FM",{{"124123236103398","Legendary (Hardstyle)"},{"5409360995","Dion Timmer - Shiawase"},{"7028548115","Rogue - Move Me"}}},
  {"CHILL CITY",{{"94124506955128","Peaceful Trip"},{"96846610553345","LoFi Jazz Beats BC"},{"140653878167561","Cant"}}},
  {"PURSUIT",{{"5409360995","Shiawase"},{"131548027063524","Dark Orchestra Phonk"}}},
- {"GYM / FIGHT CLUB",{{"124123236103398","Legendary"},{"129098116998483","TOMA FUNK PHONK"}}},
+ {"GYM / FIGHT CLUB",{{"114566674164773","Grind (GTA-Type Rap Beat)"},{"99425700604068","Travis Scott Type Beat"},{"108946028657445","90s Hip Hop - jair mauleon"}}},
  {"FASHION / BARBER",{{"1836048701","Electrofunk Deep House"},{"7024109415","Jay FM - Insight"}}},
  {"CLINIC / BANK / HOTEL",{{"137777291732799","Coffee Saxophone Warm"},{"132313382750547","Lofi Girl Piano Jazz"}}},
  {"AUTO / PAWN",{{"9043888626","Bad Pizza A"},{"114566674164773","Grind"}}},

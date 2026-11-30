@@ -371,7 +371,7 @@ local healthTrack=frame(hotbar,UDim2.fromOffset(212,16),UDim2.fromOffset(198,3),
 local healthFill=frame(healthTrack,UDim2.fromScale(0,0),UDim2.fromScale(1,1),palette.red)
 local hotkeys={Enum.KeyCode.One,Enum.KeyCode.Two,Enum.KeyCode.Three,Enum.KeyCode.Four,Enum.KeyCode.Five,Enum.KeyCode.Six,Enum.KeyCode.Seven}
 local hotIds={'Laser','Jaw','Charge','Stomp','Smash','Brow','Whip'}
-local hotButtons={}; local mobile={slot=1,map=true}; local localCooldown={}; local holding=nil; local holdToken=nil; local nextLaser=0
+local hotButtons={}; local mobile={slot=2,map=true}; local localCooldown={}; local holding=nil; local holdToken=nil; local nextLaser=0
 local short={Laser='LASER',Jaw='JAW',Charge='CHARGE',Stomp='STOMP',Shield='SHIELD',Smash='PUNCH',Brow='LOCK',Whip='GRAPPLE',Dodge='DODGE'}
 local function currentTier(slot)
 	local item=state and C.Items[state.equipped[slot]]; return item and item.tier or 0
@@ -609,10 +609,11 @@ do
 	end,palette.line)
 	menuButton.TextSize=12
 	if UIS.TouchEnabled then
-		mobile.menu=menuButton; menuButton.Position=UDim2.fromOffset(104,3); menuButton.Size=UDim2.fromOffset(65,32); menuButton.TextSize=13
+		mobile.menu=menuButton; menuButton.Position=UDim2.fromOffset(112,3); menuButton.Size=UDim2.fromOffset(57,32); menuButton.TextSize=12
 		hud.Size=UDim2.fromOffset(173,38); hud.BackgroundTransparency=.45
-		cash.Position=UDim2.fromOffset(7,3); cash.Size=UDim2.fromOffset(94,32); cash.TextSize=16
-		for _,obj in ipairs(hud:GetChildren()) do if obj:IsA('GuiObject') and obj~=cash and obj~=menuButton then obj.Visible=false end end
+		cash.Position=UDim2.fromOffset(7,1); cash.Size=UDim2.fromOffset(102,18); cash.TextSize=14
+		level.Position=UDim2.fromOffset(7,19); level.Size=UDim2.fromOffset(102,15); level.TextSize=11; level.TextXAlignment=Enum.TextXAlignment.Left
+		for _,obj in ipairs(hud:GetChildren()) do if obj:IsA('GuiObject') and obj~=cash and obj~=level and obj~=menuButton then obj.Visible=false end end
 	end
 end
 local xpTrack=frame(hud,UDim2.fromOffset(99,77),UDim2.fromOffset(104,4),palette.line); xpTrack.ClipsDescendants=true
@@ -714,7 +715,7 @@ renderMenu=function()
 		local rr=row(64); local b=button(rr,'TOGGLE DAY / NIGHT',UDim2.fromOffset(8,10),UDim2.new(1,-16,0,44),function()
 			local event=RS:FindFirstChild('MoggDayNightEvent'); if event and event:IsA('RemoteEvent') then event:FireServer() end
 		end,palette.line); b.ZIndex=13
-		infoRow('CONTROLS',UIS.TouchEnabled and 'Move with the thumbstick. Drag to look. Tap NEXT to select an ability. Hold LASER and drag the same finger to aim; release to stop. Use the driving arrows and tap prompts.' or 'WASD to move. 1–7 abilities, X dodge, V shield, I inventory, B abilities, J jobs, R raids, N radio.')
+		infoRow('CONTROLS',UIS.TouchEnabled and 'Move with the thumbstick. Drag to look. Tap the other power to attack. Hold it and slide to a power to equip it. Hold LASER and drag the same finger to aim; release to stop. Use the driving arrows and tap prompts.' or 'WASD to move. 1–7 abilities, X dodge, V shield, I inventory, B abilities, J jobs, R raids, N radio.')
 		local back=row(48); local b2=button(back,'BACK TO MENU',UDim2.fromOffset(5,3),UDim2.new(1,-10,1,-6),function() openMenu('Main Menu') end,palette.line); b2.ZIndex=13
 	elseif k=='Progression' then
 		local p=state.progress
@@ -820,23 +821,88 @@ if UIS.TouchEnabled then
 	healthTrack.Position=UDim2.fromOffset(6,31); healthTrack.Size=UDim2.fromOffset(140,2)
 	for _,v in ipairs(hotButtons) do v.button.Visible=false end
 	dodgeHint.Visible=false; shieldHint.Visible=false
-	mobile.controls=frame(gui,UDim2.new(1,-12,1,-82),UDim2.fromOffset(136,58),palette.base)
+	mobile.controls=frame(gui,UDim2.new(1,-12,1,-82),UDim2.fromOffset(158,58),palette.base)
 	mobile.controls.AnchorPoint=Vector2.new(1,1); mobile.controls.BackgroundTransparency=1
-	mobile.pick=button(mobile.controls,'NEXT',UDim2.fromOffset(0,9),UDim2.fromOffset(53,42),function()
-		stopHolding()
-		for offset=1,9 do
-			local i=(mobile.slot+offset-1)%9+1; local id=hotIds[i] or (i==8 and 'Dodge' or 'Shield')
-			local stat=combatStats[id]
-			if stat and stat.unlocked then mobile.slot=i; break end
-		end
-	end,palette.line)
-	mobile.pick.BackgroundTransparency=.28; mobile.pick.TextSize=12
-	mobile.attack=button(mobile.controls,'ATTACK',UDim2.fromOffset(60,0),UDim2.fromOffset(76,58),nil,palette.line)
-	mobile.attack.BackgroundTransparency=.25; mobile.attack.TextSize=13; mobile.attack.TextWrapped=true
-	mobile.attack.InputBegan:Connect(function(input)
-		if input.UserInputType==Enum.UserInputType.Touch or input.UserInputType==Enum.UserInputType.MouseButton1 then startSlot(mobile.slot,input) end
+	mobile.attack=button(mobile.controls,'JAW',UDim2.fromOffset(0,0),UDim2.fromOffset(76,58),nil,palette.line)
+	mobile.attack.BackgroundTransparency=.25; mobile.attack.TextSize=12; mobile.attack.TextWrapped=true
+	mobile.laser=button(mobile.controls,'LASER',UDim2.fromOffset(82,0),UDim2.fromOffset(76,58),nil,palette.line)
+	mobile.laser.BackgroundTransparency=.25; mobile.laser.TextSize=13; mobile.laser.TextWrapped=true
+	mobile.laser.InputBegan:Connect(function(input)
+		if input.UserInputType==Enum.UserInputType.Touch or input.UserInputType==Enum.UserInputType.MouseButton1 then startSlot(1,input) end
 	end)
-	-- Global input end owns laser release; dragging outside this button does not cancel it.
+	-- Tap the second button to cast. Hold briefly, slide to a power, release to equip.
+	-- Selection never fires an attack and never interrupts a different laser finger.
+	local picker=frame(mobile.controls,UDim2.new(1,0,0,-6),UDim2.fromOffset(232,100),palette.base)
+	picker.AnchorPoint=Vector2.new(1,1); picker.BackgroundTransparency=.08; picker.Visible=false; picker.ZIndex=30; line(picker)
+	local tiles={}
+	local function slotId(i) return hotIds[i] or (i==8 and 'Dodge' or i==9 and 'Shield') end
+	local function unlocked(i)
+		local stat=combatStats[slotId(i)]
+		return stat and stat.unlocked
+	end
+	for i=2,9 do
+		local tile=button(picker,short[slotId(i)],UDim2.new(),UDim2.fromOffset(54,34),nil,palette.line)
+		tile.TextSize=10; tile.ZIndex=31; tile.Visible=false; tile.Active=false
+		tiles[i]=tile
+	end
+	local hint=label(picker,'SLIDE TO SELECT',UDim2.fromOffset(6,5),UDim2.new(1,-12,0,15),Enum.Font.GothamBold,palette.muted,Enum.TextXAlignment.Center)
+	hint.TextSize=10; hint.ZIndex=31
+	local token=nil; local opened=false; local hovered=nil
+	local function cancel()
+		token=nil; opened=false; hovered=nil; picker.Visible=false
+	end
+	mobile.cancelPicker=cancel
+	local function showPicker()
+		local count=0
+		for i=2,9 do
+			local tile=tiles[i]; tile.Visible=not not unlocked(i)
+			if tile.Visible then
+				local id=slotId(i); local remain=math.max(0,(localCooldown[id] or 0)-os.clock())
+				tile.Text=short[id]..(remain>.1 and string.format('\n%.1fs',remain) or '')
+				tile.TextWrapped=true
+				tile.Position=UDim2.fromOffset(5+(count%4)*57,22+math.floor(count/4)*37)
+				count+=1
+			end
+		end
+		picker.Size=UDim2.fromOffset(232,27+math.max(1,math.ceil(count/4))*37)
+		picker.Visible=true; opened=true
+	end
+	local function highlight(pos)
+		hovered=nil
+		for i=2,9 do
+			local tile=tiles[i]; local a=tile.AbsolutePosition; local z=tile.AbsoluteSize
+			if tile.Visible and unlocked(i) and pos.X>=a.X and pos.X<=a.X+z.X and pos.Y>=a.Y and pos.Y<=a.Y+z.Y then hovered=i end
+		end
+		for i=2,9 do
+			local tile=tiles[i]
+			tile.BackgroundColor3=i==hovered and palette.text or i==mobile.slot and palette.muted or palette.line
+			tile.TextColor3=(i==hovered or i==mobile.slot) and palette.base or palette.text
+		end
+	end
+	mobile.attack.InputBegan:Connect(function(input)
+		if token or not mobile.controls.Visible then return end
+		if input.UserInputType~=Enum.UserInputType.Touch and input.UserInputType~=Enum.UserInputType.MouseButton1 then return end
+		token=input
+		task.delay(.16,function()
+			if token~=input or not mobile.controls.Visible then return end
+			showPicker(); highlight(input.Position)
+		end)
+	end)
+	UIS.InputChanged:Connect(function(input)
+		if opened and token and (input==token or (token.UserInputType==Enum.UserInputType.MouseButton1 and input.UserInputType==Enum.UserInputType.MouseMovement)) then highlight(input.Position) end
+	end)
+	UIS.InputEnded:Connect(function(input)
+		if input~=token then return end
+		local wasOpen=opened
+		if wasOpen then highlight(input.Position) end
+		local chosen=hovered
+		cancel()
+		if not mobile.controls.Visible then return end
+		if wasOpen then
+			if chosen and unlocked(chosen) then mobile.slot=chosen end
+		elseif unlocked(mobile.slot) then startSlot(mobile.slot,input) end
+	end)
+	UIS.WindowFocusReleased:Connect(cancel)
 	mobile.controls.Visible=false
 	pursuit.Position=UDim2.new(.5,0,0,48)
 	notice.Position=UDim2.new(.5,0,.24,0)
@@ -852,7 +918,7 @@ do
 	local steps={
 		{title='WELCOME TO MOGG CITY',body='Mog opponents, earn cash and upgrade your looks. Learn the basics in a few steps.',next='START'},
 		{title='MOVE AROUND',body=touch and 'Use the left thumbstick. Drag the screen to look around. Walk a short distance.' or 'Use WASD to move, Space to jump and the mouse to look around. Walk a short distance.',next='NEXT'},
-		{title='YOUR FIRST MOG',body=touch and 'Hold LASER and drag to aim at an NPC. NEXT cycles powers. Land a hit to continue.' or 'Aim at an NPC and hold 1 or left click to fire Laser Vision. Land a hit to continue.',next='NEXT'},
+		{title='YOUR FIRST MOG',body=touch and 'Hold LASER and drag to aim at an NPC. Hold the other power and slide to switch. Land a hit to continue.' or 'Aim at an NPC and hold 1 or left click to fire Laser Vision. Land a hit to continue.',next='NEXT'},
 		{title='COSMETICS & UPGRADES',body='Open Menu > Inventory. Equip owned cosmetics; stronger tiers improve your stats and powers. No purchase is required.',next='NEXT'},
 		{title='VISIT A SHOP',body=touch and 'Use the minimap to find a shop. Walk inside and tap its prompt. Buy upgrades with cash.' or 'Find a shop on the minimap. Walk inside and use the checkout prompt. Buy upgrades with cash.',next='NEXT'},
 		{title='EARN CASH',body='Open Menu > City Jobs. Pick a contract at the correct business. Mogging NPCs also earns cash and XP.',next='NEXT'},
@@ -1317,15 +1383,15 @@ do
 		return new('TextLabel',{Name=name,AnchorPoint=Vector2.new(.5,.5),Size=UDim2.fromOffset(size,size),BackgroundTransparency=1,Text=text,TextColor3=col,TextStrokeTransparency=.1,Font=Enum.Font.GothamBlack,TextSize=size,ZIndex=zindex,Visible=false},mapClip)
 	end
 	local you=blip('Player',Color3.new(1,1,1),16,'▲',10)
-	local job=blip('Job',palette.gold,21,'◆',9)
+	local job=blip('Job',Color3.fromRGB(255,209,71),21,'◆',9)
 	local futureJobs={}
 	for i,col in ipairs(racePreviewColors) do futureJobs[i]=blip('RacePreviewBlip'..i,col,15-i*2,'◆',6) end
 	local north=blip('North',palette.text,12,'N',8)
-	local searchCenter=blip('LastKnown',palette.gold,15,'◎',8)
+	local searchCenter=blip('LastKnown',Color3.fromRGB(255,151,66),15,'◎',8)
 	local searchRing={}
-	for i=1,36 do searchRing[i]=blip('SearchBoundary'..i,palette.gold,7,'•',4) end
+	for i=1,36 do searchRing[i]=blip('SearchBoundary'..i,Color3.fromRGB(255,151,66),7,'•',4) end
 	local cops,places={},{}; local bountyBlips={}; local aircraft={}
-	local siteIcons={Tower={'T',palette.gold},Hotel={'H',palette.teal},Marina={'~',palette.blue},Clinic={'+' ,palette.teal},Gym={'G',palette.green},Mall={'M',palette.gold},Auto={'A',palette.text},Barber={'B',palette.blue},Bank={'$',palette.gold},Pawn={'$',palette.muted},Insurance={'I',palette.teal},Fight={'F',palette.red},Police={'P',palette.blue}}
+	local siteIcons={Tower={'T',Color3.fromRGB(255,209,71)},Hotel={'H',Color3.fromRGB(200,165,255)},Marina={'~',Color3.fromRGB(82,210,243)},Clinic={'+',Color3.fromRGB(104,236,163)},Gym={'G',Color3.fromRGB(255,147,72)},Mall={'M',Color3.fromRGB(255,161,219)},Auto={'A',Color3.fromRGB(92,218,237)},Barber={'B',Color3.fromRGB(200,165,255)},Bank={'$',Color3.fromRGB(113,233,134)},Pawn={'$',Color3.fromRGB(255,207,110)},Insurance={'I',Color3.fromRGB(109,223,208)},Fight={'F',Color3.fromRGB(255,105,105)},Police={'P',Color3.fromRGB(95,165,255)}}
 	local function project(pos)
 		local dx,dz=pos.X-origin.X,pos.Z-origin.Y
 		local c,s=math.cos(yaw),math.sin(yaw)
@@ -1380,7 +1446,7 @@ do
 				local kind=m.Name:match('^(%w+)_Service$'); local icon=kind and siteIcons[kind]; local terminal=m:FindFirstChild('Terminal')
 				if icon and terminal and terminal:IsA('BasePart') then
 					local entry=places[m]
-					if not entry then entry={marker=blip(kind,icon[2],12,icon[1],5)}; places[m]=entry end
+					if not entry then entry={marker=blip(kind,icon[2],14,icon[1],5)}; places[m]=entry end
 					entry.pos=terminal.Position; siteSeen[m]=true
 				end
 			end end
@@ -1462,13 +1528,13 @@ do
 		for m,v in pairs(aircraft) do
 			if v.body and v.body.Parent and m.Parent then
 				local pos=v.body.Position; v.pos=(v.pos-pos).Magnitude>100 and pos or v.pos:Lerp(pos,alpha)
-				v.marker.TextColor3=m:GetAttribute('AirContact') and palette.red or Color3.fromRGB(114,210,255)
+				v.marker.TextColor3=m:GetAttribute('AirContact') and Color3.fromRGB(255,105,105) or Color3.fromRGB(114,210,255)
 				place(v.marker,v.pos,true); airCount+=1
 			else v.marker.Visible=false end
 		end
 		info.Text=airCount>0 and (count>0 and ('C'..count..' H'..airCount) or ('AIR '..airCount)) or count>0 and ('COPS '..count) or ''
 		footer.Text=job.Visible and ('JOB '..math.floor((activeJob.position-at).Magnitude+.5)..' studs') or '+ CLINIC  G GYM  M MALL'
-		footer.TextColor3=job.Visible and palette.gold or palette.muted
+		footer.TextColor3=job.Visible and Color3.fromRGB(255,209,71) or palette.muted
 	end
 	-- Run after Roblox's camera update, independently of combat and job HUD.
 	local binding='MoggMinimap_'..player.UserId
@@ -2169,14 +2235,18 @@ Run.RenderStepped:Connect(function(dt)
 	if UIS.TouchEnabled then
 		local combatVisible=not driving and not blockedControls and not jobUI.routeHud and not jobUI.cinematic and h~=nil and h.Health>0 and state~=nil
 		mobile.controls.Visible=combatVisible
+		if not combatVisible and mobile.cancelPicker then mobile.cancelPicker() end
 		local id=hotIds[mobile.slot] or (mobile.slot==8 and 'Dodge' or 'Shield')
 		local stat=combatStats[id]
-		if not holding and (not stat or not stat.unlocked) then
-			for i=1,9 do local candidate=hotIds[i] or (i==8 and 'Dodge' or 'Shield'); if combatStats[candidate] and combatStats[candidate].unlocked then mobile.slot=i; id=candidate; stat=combatStats[id]; break end end
+		if not stat or not stat.unlocked then
+			for i=2,9 do local candidate=hotIds[i] or (i==8 and 'Dodge' or 'Shield'); if combatStats[candidate] and combatStats[candidate].unlocked then mobile.slot=i; id=candidate; stat=combatStats[id]; break end end
 		end
 		local remain=math.max(0,(localCooldown[id] or 0)-now)
-		mobile.attack.Text=(short[id] or id)..(remain>.1 and string.format('\n%.1fs',remain) or '')
+		mobile.attack.Text=(stat and stat.unlocked and (short[id] or id) or 'POWER')..(remain>.1 and string.format('\n%.1fs',remain) or '\nHOLD: SWITCH')
 		mobile.attack.BackgroundTransparency=(stat and stat.unlocked and remain<=.1 and state and state.energy>=stat.energy) and .25 or .55
+		local laserStat=combatStats.Laser; local laserRemain=math.max(0,(localCooldown.Laser or 0)-now)
+		mobile.laser.Text='LASER'..(laserRemain>.1 and not holding and string.format('\n%.1fs',laserRemain) or '')
+		mobile.laser.BackgroundTransparency=(laserStat and laserStat.unlocked and state and state.energy>=laserStat.energy and (holding=='Laser' or laserRemain<=.1)) and .25 or .55
 	end
 	hotbar.Visible=not driving and not menuKind and not frozen and not jobUI.circuitOpen and not jobUI.activityOpen and not jobUI.timingOpen and not jobUI.routeHud and not capture.Visible; crosshair.Visible=not driving and not frozen and not menuKind and not jobUI.circuitOpen and not jobUI.activityOpen and not jobUI.timingOpen and not jobUI.routeHud and not capture.Visible and state~=nil and (not UIS.TouchEnabled or mobile.controls.Visible)
 	if holding and (not r or not h or h.Health<=0 or driving or frozen or menuKind or jobUI.circuitOpen or jobUI.activityOpen or jobUI.timingOpen or capture.Visible) then stopHolding() end
