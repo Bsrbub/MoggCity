@@ -1346,8 +1346,8 @@ do
 		local snd=Instance.new('Sound'); snd.Name=name; snd.SoundId='rbxassetid://'..id; snd.Looped=true; snd.Volume=0; snd.RollOffMinDistance=6; snd.RollOffMaxDistance=maxDistance; snd.Parent=parent; snd:Play(); return snd
 	end
 	local function engineLayer(parent,name,id,profile)
-		local snd=loop(parent,name,id,80); snd.PlaybackSpeed=profile.pitch
-		local eq=Instance.new('EqualizerSoundEffect'); eq.LowGain=3; eq.MidGain=-2; eq.HighGain=-7; eq.Parent=snd
+		local snd=loop(parent,name,id,100); snd.RollOffMinDistance=18; snd.PlaybackSpeed=profile.pitch
+		local eq=Instance.new('EqualizerSoundEffect'); eq.LowGain=3; eq.MidGain=0; eq.HighGain=-4; eq.Parent=snd
 		return snd
 	end
 	local function clear(m)
@@ -1369,7 +1369,7 @@ do
 						-- Soft gear-like RPM drops, no extreme chipmunk pitch.
 						local gear=math.min(3,math.floor(rev*3))
 						local rpm=math.clamp(rev*3-gear,0,1)
-						local volume=item.audible*(key=='idle' and (.16*(1-level)+.025*level) or .21*level)
+						local volume=item.audible*(key=='idle' and (.34*(1-level)+.065*level) or .52*level)
 						snd.Volume+=(volume-snd.Volume)*alpha
 						local pitch=item.profile.pitch*(key=='idle' and (.92+.12*level) or (.94+.26*rpm+.05*gear))
 						snd.PlaybackSpeed+=(pitch-snd.PlaybackSpeed)*alpha
@@ -1411,7 +1411,7 @@ do
 			local speed=math.abs(tonumber(m:GetAttribute('MoggDriveSpeed')) or tonumber(m:GetAttribute('Speed')) or 0)
 			if item.profile then
 				item.targetSpeed=speed
-				item.audible=q.own and 1 or .35*math.clamp(1-q.d/100,0,1)
+				item.audible=q.own and 1 or .52*math.clamp(1-q.d/110,0,1)
 				if m:GetAttribute('VehicleMode')=='Parked' and not q.own then item.audible=0 end
 			end
 			if item.sounds.siren then item.sounds.siren.Volume=.18 end
