@@ -896,31 +896,65 @@ local function configureFacePart(piece,head,container,localCF)
 	local weld=instance('WeldConstraint','Attachment',piece); weld.Part0=head; weld.Part1=piece
 	piece.Parent=container
 end
-local function faceFallback(container,head,slot,t)
-	local n=(t-1)/6; local size=head.Size
-	local function oval(name,a,b,width,height)
-		local p1=scaleFace(a,size); local p2=scaleFace(b,size); local axis=p2-p1
-		local part=Instance.new('Part'); part.Name=name; part.Shape=Enum.PartType.Ball
-		part.Size=Vector3.new(width*size.X,height*size.Y,axis.Magnitude+.085*size.Z)
-		configureFacePart(part,head,container,CFrame.lookAt((p1+p2)*.5,p2))
+-- Compatibility shell uses standard WedgeParts (no asset permissions or EditableMesh).
+-- It samples the same sculpt as the high-detail mesh instead of attaching detached ovals.
+local function faceFallback(container,head,jaw,cheek)
+	if not container.Parent or not head.Parent or container.Parent.Parent~=head.Parent then return end
+	local raw=shellGeometry(jaw,cheek)
+	local vertices,faces={},{}
+	local function point(p)
+		vertices[#vertices+1]={p[1],p[2],p[3]}; return #vertices
 	end
-	if slot=='Jaw' then
-		for _,side in ipairs({-1,1}) do
-			oval('Mandible',Vector3.new(side*(.37+.025*n),-.245,-.04),
-				Vector3.new(side*(.245+.02*n),-.40,-.39-.03*n),.16+.025*n,.14+.025*n)
-		end
-		local part=Instance.new('Part'); part.Name='RoundedChin'; part.Shape=Enum.PartType.Ball
-		-- Rounded fallback stretches downwards while keeping the original top,
-		-- width and front depth. It cannot reproduce the mesh's angular contour.
-		local drop=.200*(.34+.66*(t-2)/5)
-		part.Size=scaleFace(Vector3.new(.46+.055*n,.12+.025*n+drop,.27+.09*n),size)
-		configureFacePart(part,head,container,CFrame.new(scaleFace(Vector3.new(0,-.425-drop*.5,-.405-.05*n),size)))
-	else
-		for _,side in ipairs({-1,1}) do
-			oval('ZygomaticArch',Vector3.new(side*.31,-.085,-.40-.018*n),
-				Vector3.new(side*(.44+.02*n),-.035,-.24),.12+.025*n,.105+.02*n)
-		end
+	local function tri(a,b,c) faces[#faces+1]=a; faces[#faces+1]=b; faces[#faces+1]=c end
+	-- Preserve chin edge, mouth, cheek hollow, cheekbone and eye recess;
+	-- the back of the skull needs fewer angular samples.
+	local rows={1,5,8,11,15,18,21,25,28}
+	local angles={0,4,8,12,16,24,32,40,48,52,56,60}
+	local count=#angles
+	local bottom=point(raw[1])
+	for _,row in ipairs(rows) do
+		for _,k in ipairs(angles) do point(raw[2+(row-1)*64+k]) end
 	end
+	local top=point(raw[#raw])
+	for k=0,count-1 do
+		local nextK=(k+1)%count
+		tri(bottom,2+k,2+nextK)
+		for ring=0,#rows-2 do
+			local a,b=2+ring*count+k,2+ring*count+nextK
+			local d,e=a+count,b+count
+			tri(a,d,e); tri(a,e,b)
+		end
+		tri(2+(#rows-1)*count+k,top,2+(#rows-1)*count+nextK)
+	end
+	local size=head.Size
+	local function worldPoint(i)
+		local p=vertices[i]; return scaleFace(Vector3.new(p[1],p[2],p[3]),size)
+	end
+	local function wedgeTriangle(a,b,c)
+		-- Split each triangle at its altitude to fit two right-triangle wedges.
+		local ab,ac,bc=b-a,c-a,c-b
+		local abl,acl,bcl=ab:Dot(ab),ac:Dot(ac),bc:Dot(bc)
+		if abl>=acl and abl>=bcl then c,a=a,c
+		elseif acl>=bcl and acl>=abl then a,b=b,a end
+		ab,ac,bc=b-a,c-a,c-b
+		local cross=ac:Cross(ab)
+		if cross.Magnitude<1e-7 or bc.Magnitude<1e-5 then return end
+		local right=cross.Unit; local back=bc.Unit; local up=bc:Cross(right).Unit
+		local height=math.abs(ab:Dot(up))
+		if height<.001 then return end
+		local thickness=math.max(.008,math.min(size.X,size.Y,size.Z)*.012)
+		local function wedge(origin,xAxis,zAxis,length)
+			if length<.001 then return end
+			local p=Instance.new('WedgePart'); p.Name='ShellFacet'
+			p.Size=Vector3.new(thickness,height,length)
+			configureFacePart(p,head,container,CFrame.fromMatrix(origin,xAxis,up,zAxis))
+		end
+		wedge((a+b)*.5,right,back,math.abs(ab:Dot(back)))
+		wedge((a+c)*.5,-right,-back,math.abs(ac:Dot(back)))
+	end
+	for i=1,#faces,3 do wedgeTriangle(worldPoint(faces[i]),worldPoint(faces[i+1]),worldPoint(faces[i+2])) end
+	container:SetAttribute('FaceMode','CompatibilityShell')
+	return {mouth=mouthLayout(vertices,faces,jaw,cheek)}
 end
 local function installShellMouth(container,head,template)
 	local folder=instance('Folder','SculptedMouth',container)
@@ -971,15 +1005,23 @@ end
 local function showFaceMesh(model,head,jaw,cheek)
 	if jaw<=1 and cheek<=1 then return end
 	local container=instance('Folder','FaceSculpt',model)
-	container:SetAttribute('FaceMode','Fallback')
-	if jaw>1 then faceFallback(container,head,'Jaw',jaw) end
-	if cheek>1 then faceFallback(container,head,'Cheeks',cheek) end
-	if faceMeshUnavailable then return end
+	container:SetAttribute('FaceMode','Loading')
+	local function compatibility()
+		if not container.Parent or not head.Parent or container.Parent.Parent~=head.Parent then return end
+		if container:GetAttribute('FaceMode')=='CompatibilityShell' then return end
+		for _,child in ipairs(container:GetChildren()) do child:Destroy() end
+		local ok,template=pcall(faceFallback,container,head,jaw,cheek)
+		if ok and template then
+			local mouthOk,mouthError=pcall(installShellMouth,container,head,template)
+			if not mouthOk then warn('[Mogg Faces] Compatibility mouth: '..tostring(mouthError)) end
+		elseif not ok then warn('[Mogg Faces] Compatibility shell: '..tostring(template)) end
+	end
+	if faceMeshUnavailable then compatibility(); return end
 	local key=jaw..':'..cheek; local entry=faceMeshCache[key]
 	local function apply(template)
-		if not template then return end
+		if not template then compatibility(); return end
 		local ok,err=pcall(installFaceMesh,container,head,template)
-		if not ok then warn('[Mogg Faces] Shell attach failed: '..tostring(err)) end
+		if not ok then warn('[Mogg Faces] Shell attach failed: '..tostring(err)); compatibility() end
 	end
 	if entry then
 		entry.used=clock()
@@ -993,7 +1035,7 @@ local function showFaceMesh(model,head,jaw,cheek)
 		if ok then entry.template=template; entry.used=clock()
 		elseif not faceMeshWarned then
 			faceMeshWarned=true
-			warn('[Mogg Faces] Using rounded fallback. Enable Allow Mesh / Image APIs in Experience Settings > Security. '..tostring(template))
+			warn('[Mogg Faces] Using compatibility shell. Enable Allow Mesh / Image APIs in Experience Settings > Security. '..tostring(template))
 		end
 		local waiters=entry.waiters; entry.waiters=nil
 		if ok then
@@ -1001,6 +1043,7 @@ local function showFaceMesh(model,head,jaw,cheek)
 			pruneFaceCache()
 		else
 			faceMeshCache[key]=nil -- allow retry on transient baking failures
+			for _,callback in ipairs(waiters) do callback(nil) end
 		end
 	end)
 end
