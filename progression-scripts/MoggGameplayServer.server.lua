@@ -361,7 +361,8 @@ function Jobs.progressSnapshot(s)
 		for _,def in ipairs(defs) do
 			local progress=math.min(def.target,Jobs.progressValue(s,def.key,isDaily and daily or nil))
 			local claimed=isDaily and daily.claimed[def.id]==true or not isDaily and d.claimed[def.id]==true
-			out[#out+1]={id=isDaily and ('d:'..daily.day..':'..def.id) or ('a:'..def.id),title=def.title,target=def.target,value=progress,xp=def.xp,cash=def.cash,claimed=claimed}
+			local description=({mog='Mog NPCs',jobs='Complete ordinary jobs',raids='Complete raids',escapes='Escape the police',guards='Defeat security during raids',pvp='Win rewarded PvP fights',cars='Own different vehicle types',level='Reach career level'})[def.key] or def.key
+			out[#out+1]={id=isDaily and ('d:'..daily.day..':'..def.id) or ('a:'..def.id),title=def.title,description=description,target=def.target,value=progress,xp=def.xp,cash=def.cash,claimed=claimed}
 		end
 		return out
 	end
@@ -2581,7 +2582,7 @@ do
 end
 local function startPursuit(p,s,level)
 	local now=clock()
-	s.wanted=math.clamp(level,1,5); s.pursuitEnd=0; s.d.pendingPursuit=true
+	s.wanted=math.clamp(level,1,5); s.policePeak=s.wanted; s.pursuitEnd=0; s.d.pendingPursuit=true
 	s.policePhase='dispatch'; s.policeIntel=posOf(p); s.policeLastSeen=nil; s.policeAirReady=now+8; s.policeAirSearchAt=nil
 	s.policeDispatchUntil=now+12; s.policeDispatchMax=now+50; s.policeSearchUntil=nil; s.policeSearchGrace=0
 	s.policeCrimeAt=s.lastAuraGain; s.policeCloseAt=nil; s.policeArrestSince=nil; s.policeArrestProgress=0; s.policeSample=nil
@@ -2608,8 +2609,8 @@ local function confiscate(d)
 	return fine,lost
 end
 local function endPursuit(p,s,survived)
-	local escapedStars=s.wanted or 0
-	s.wanted=0; s.pursuitEnd=0; s.contractEnd=nil; s.aura=0; s.lastAuraGain=nil; s.lastAuraPeak=nil; s.d.protectionExpires=0; s.d.pendingPursuit=false; clearPolice(p)
+	local escapedStars=math.max(s.wanted or 0,s.policePeak or 0)
+	s.policePeak=nil; s.wanted=0; s.pursuitEnd=0; s.contractEnd=nil; s.aura=0; s.lastAuraGain=nil; s.lastAuraPeak=nil; s.d.protectionExpires=0; s.d.pendingPursuit=false; clearPolice(p)
 	s.mission=false; s.d.mission=false; s.disruptedUntil=0; s.footPressureUntil=0
 	s.policePhase=nil; s.policeIntel=nil; s.policeSearchUntil=nil; s.policeDispatchUntil=nil; s.policeLastSeen=nil; s.policeArrestSince=nil; s.policeArrestProgress=0; s.policeCloseAt=nil; s.policeSample=nil
 	Jobs.policePublish(p,s)
@@ -2634,6 +2635,7 @@ function Jobs.policeTick(p,s,now)
 	local pos=posOf(p)
 	local desired=wantedFromAura(s.aura)
 	if desired>s.wanted then s.wanted=desired end
+	s.policePeak=math.max(s.policePeak or 0,s.wanted)
 	if s.lastAuraGain~=s.policeCrimeAt then
 		s.policeCrimeAt=s.lastAuraGain
 		if s.policePhase=='search' then
@@ -3657,7 +3659,7 @@ local function trackCars(p,s,now)
 		if s.wanted==0 then
 			startPursuit(p,s,math.max(wanted,wantedFromAura(s.aura)))
 		else
-			s.wanted=math.max(s.wanted,wanted,wantedFromAura(s.aura))
+			s.wanted=math.max(s.wanted,wanted,wantedFromAura(s.aura)); s.policePeak=math.max(s.policePeak or 0,s.wanted)
 			-- A reported vehicle theft is a new incident, including during search.
 			s.policeIntel=posOf(p); s.policeCrimeAt=s.lastAuraGain
 			s.policePhase='dispatch'; s.policeLastSeen=nil; s.policeSearchUntil=nil
