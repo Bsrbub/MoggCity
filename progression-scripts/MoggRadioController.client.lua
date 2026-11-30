@@ -1,4 +1,4 @@
--- MOGG CITY 2.6.1 | Local music zones and vehicle-only radio
+-- MOGG CITY 2.6.2 | Minimal radio and silent indoor UI
 local Players=game:GetService("Players")
 local RS=game:GetService("ReplicatedStorage")
 local SS=game:GetService("SoundService")
@@ -6,19 +6,19 @@ local UIS=game:GetService("UserInputService")
 local W=game:GetService("Workspace")
 local p=Players.LocalPlayer
 local stations={
- {"CLASSIC 94.7",{{"9044507385","Jump Up (full mix)"},{"9046546370","Give You All My Love"},{"9038910922","No More Mr. Nice Guy B"}}},
- {"MOGG FM",{{"136932193331774","ROBLOX PHONK"},{"135822443550596","MOG PHONK"},{"127197456574619","Main Character"}}},
- {"AURA FM",{{"9044970699","Earthquake"},{"9043919482","Stunt C"},{"1843775186","I'm on Fire"}}},
- {"NIGHT DRIVE",{{"1837116189","Monster (BED)"},{"1837115972","Little Black Bags"},{"9039753301","Clair De Lune"}}},
- {"FRAME FM",{{"1843460528","Pandemonium"},{"1847767875","Analog Zombies A"},{"9044011001","Drop The Bass A"}}},
- {"CHILL CITY",{{"9043887091","Lo-fi Chill A"},{"9043888025","Papers A"},{"136022184339660","Time"}}},
- {"PURSUIT",{{"9038253818","Post Digital Era"},{"9038253134","Cyborg Metal Flesh"},{"9046453499","The Rising"}}},
- {"GYM / FIGHT CLUB",{{"9046453525","Wolves"},{"9044011001","Drop The Bass A"}}},
- {"FASHION / BARBER",{{"1835983198","Models On Runway"},{"1837241054","Fashion House"},{"1837384616","So Many Memories"}}},
- {"CLINIC / BANK / HOTEL",{{"1845341094","Chill Jazz"},{"9043887091","Lo-fi Chill A"}}},
- {"AUTO / PAWN",{{"9043919482","Stunt C"},{"9046546370","Give You All My Love"}}},
- {"MALL / MARINA",{{"9047436030","Ipanema House Beach"},{"9039753301","Clair De Lune"}}},
- {"OFFICE / TOWER",{{"9043888025","Papers A"},{"1837115972","Little Black Bags"}}}
+ {"CLASSIC 94.7",{{"108946028657445","90s Hip Hop - jair mauleon"},{"9043888626","Bad Pizza A"},{"95275140081269","Dust & Applause"}}},
+ {"MOGG FM",{{"129098116998483","TOMA FUNK PHONK"},{"85735197482652","DRIFT NIGHT PHONK"},{"77874619166101","FUNK FESTA"},{"131548027063524","Dark Orchestra Phonk"}}},
+ {"AURA FM",{{"114566674164773","Grind (GTA-Type Rap Beat)"},{"140380332895380","DOWN"},{"78547397154558","Endgame Symphony"},{"99425700604068","Travis Scott Type Beat"}}},
+ {"NIGHT DRIVE",{{"70551940079407","Lofi Synthwave Chill 80s Night Drive"},{"7023670701","CloudNone - Wish"},{"7024109415","Jay FM - Insight"}}},
+ {"FRAME FM",{{"124123236103398","Legendary (Hardstyle)"},{"5409360995","Dion Timmer - Shiawase"},{"7028548115","Rogue - Move Me"}}},
+ {"CHILL CITY",{{"94124506955128","Peaceful Trip"},{"96846610553345","LoFi Jazz Beats BC"},{"140653878167561","Cant"}}},
+ {"PURSUIT",{{"5409360995","Shiawase"},{"131548027063524","Dark Orchestra Phonk"}}},
+ {"GYM / FIGHT CLUB",{{"124123236103398","Legendary"},{"129098116998483","TOMA FUNK PHONK"}}},
+ {"FASHION / BARBER",{{"1836048701","Electrofunk Deep House"},{"7024109415","Jay FM - Insight"}}},
+ {"CLINIC / BANK / HOTEL",{{"137777291732799","Coffee Saxophone Warm"},{"132313382750547","Lofi Girl Piano Jazz"}}},
+ {"AUTO / PAWN",{{"9043888626","Bad Pizza A"},{"114566674164773","Grind"}}},
+ {"MALL / MARINA",{{"7023435987","A.M.R - Portrait Of You"},{"7028548115","Rogue - Move Me"}}},
+ {"OFFICE / TOWER",{{"94124506955128","Peaceful Trip"},{"96846610553345","LoFi Jazz Beats BC"}}}
 }
 local shopMusic={Gym=8,Fight=8,Barber=9,Clinic=10,Bank=10,Hotel=10,Auto=11,Pawn=11,Mall=12,Marina=12,Insurance=13,Tower=13}
 local rng=Random.new()
@@ -41,19 +41,12 @@ end
 local pg=p:WaitForChild("PlayerGui")
 for _,name in ipairs({"MoggRadioPlayback","MoggMusic"}) do local old=SS:FindFirstChild(name); if old then old:Destroy() end end
 local oldGui=pg:FindFirstChild("MoggRadioHUD"); if oldGui then oldGui:Destroy() end
-local group=Instance.new("SoundGroup"); group.Name="MoggMusic"; group.Volume=.30; group.Parent=SS
+local group=Instance.new("SoundGroup"); group.Name="MoggMusic"; group.Volume=.22; group.Parent=SS
 local sound=Instance.new("Sound"); sound.Name="MoggRadioPlayback"; sound.SoundGroup=group; sound.Volume=0; sound.Parent=SS
 local gui=Instance.new("ScreenGui"); gui.Name="MoggRadioHUD"; gui.ResetOnSpawn=false; gui.DisplayOrder=21; gui.Parent=pg
-local panel=Instance.new("Frame"); panel.AnchorPoint=Vector2.new(1,.5); panel.Position=UDim2.new(1,-12,.5,0); panel.Size=UDim2.fromOffset(210,108); panel.BackgroundColor3=Color3.fromRGB(21,27,32); panel.Visible=false; panel.Parent=gui
+local panel=Instance.new("TextButton"); panel.Name="NextStation"; panel.AnchorPoint=Vector2.new(1,.5); panel.Position=UDim2.new(1,-12,.5,0); panel.Size=UDim2.fromOffset(168,34); panel.BackgroundColor3=Color3.fromRGB(21,27,32); panel.TextColor3=Color3.fromRGB(235,230,220); panel.Font=Enum.Font.GothamBold; panel.TextSize=13; panel.Visible=false; panel.Parent=gui
 local corner=Instance.new("UICorner"); corner.CornerRadius=UDim.new(0,8); corner.Parent=panel
-local function label(y,h,size)
- local t=Instance.new("TextLabel"); t.Position=UDim2.fromOffset(8,y); t.Size=UDim2.new(1,-16,0,h); t.BackgroundTransparency=1; t.TextColor3=Color3.fromRGB(235,230,220); t.TextSize=size; t.Font=Enum.Font.GothamBold; t.TextTruncate=Enum.TextTruncate.AtEnd; t.Parent=panel; return t
-end
-local title=label(3,22,15); local track=label(27,20,12)
-local function btn(x,y,w,txt,fn)
- local b=Instance.new("TextButton"); b.Position=UDim2.fromOffset(x,y); b.Size=UDim2.fromOffset(w,24); b.BackgroundColor3=Color3.fromRGB(50,59,65); b.TextColor3=Color3.fromRGB(240,232,218); b.TextSize=12; b.Font=Enum.Font.GothamBold; b.Text=txt; b.Parent=panel; b.Activated:Connect(fn); return b
-end
-local selected=1; local enabled=true; local wanted=0; local current=0; local started=0; local playing=false; local skip=false; local ended=false
+local selected=1; local current=0; local started=0; local playing=false; local ended=false
 local floors={}
 local function register(obj)
  if not obj:IsA("BasePart") or obj.Name~="InteriorFloor" then return end
@@ -100,20 +93,16 @@ end
 local function advance(i)
  stop(false); choose(i)
 end
-local function switch(delta)
- if inCar() then selected=(selected-1+delta)%6+1; enabled=true end
+local function switch()
+ if not inCar() then return end
+ selected=(selected+1)%7
+ if selected==0 then stop(true) end
 end
-local prev=btn(8,51,40,"<",function() switch(-1) end)
-local toggle=btn(53,51,102,"MUSIC ON",function() enabled=not enabled; if not enabled then stop(true) end end)
-local nextButton=btn(160,51,42,">",function() switch(1) end)
-btn(8,79,40,"VOL -",function() group.Volume=math.max(0,group.Volume-.05) end)
-local volume=label(80,22,12); volume.Size=UDim2.fromOffset(55,22); volume.Position=UDim2.fromOffset(51,80)
-btn(109,79,43,"VOL +",function() group.Volume=math.min(.65,group.Volume+.05) end)
-btn(157,79,45,"SKIP",function() skip=true end)
-UIS.InputBegan:Connect(function(input,processed) if not processed and input.KeyCode==Enum.KeyCode.N then switch(1) end end)
+panel.Activated:Connect(switch)
+UIS.InputBegan:Connect(function(input,processed) if not processed and input.KeyCode==Enum.KeyCode.N then switch() end end)
 local connections={}
 local function bind(ch)
- stop(false); wanted=0
+ stop(false)
  for _,connection in ipairs(connections) do connection:Disconnect() end
  table.clear(connections)
  local h=ch:WaitForChild("Humanoid",10)
@@ -126,31 +115,20 @@ end
 p.CharacterAdded:Connect(bind)
 p.CharacterRemoving:Connect(function() stop(false); panel.Visible=false end)
 if p.Character then task.spawn(bind,p.Character) end
-task.spawn(function()
- local rem=RS:WaitForChild("MoggGameplay",60)
- local update=rem and rem:WaitForChild("Update",60)
- if update and update:IsA("RemoteEvent") then update.OnClientEvent:Connect(function(kind,state)
-  if kind=="State" and type(state)=="table" then wanted=tonumber(state.wanted) or 0 end
- end) end
-end)
 sound.Ended:Connect(function() if playing then ended=true end end)
 local lastRetry={}
 while gui.Parent do
  local driving=inCar()
  local building=not driving and inside() or 0
- local context=driving and (wanted>=2 and 7 or selected) or building
- local desired=enabled and context or 0
- panel.Visible=driving or building>0
- prev.Visible=driving; nextButton.Visible=driving
- title.Text=driving and (wanted>=2 and "PURSUIT" or stations[selected][1]) or building>0 and stations[building][1] or "MUSIC"
- toggle.Text=enabled and "MUSIC ON" or "MUSIC OFF"
- volume.Text=math.floor(group.Volume*100+.5).."%"
+ local desired=driving and selected or building
+ panel.Visible=driving
+ panel.Text=selected==0 and "RADIO OFF  [N] >" or stations[selected][1].."  [N] >"
  if current~=desired then
   if current>0 then stop(true) end
   if desired>0 and os.clock()>=(lastRetry[desired] or 0) then start(desired); lastRetry[desired]=os.clock()+.5 end
  end
- if skip or ended then
-  skip=false; ended=false
+ if ended then
+  ended=false
   if current>0 then advance(current) elseif desired>0 then choose(desired) end
  end
  if current>0 then
@@ -163,11 +141,10 @@ while gui.Parent do
     bad[entry[1]]=true; warn("[MoggMusic] Unavailable audio:",entry[1]); advance(current)
    end
   else
-   local target=current>=8 and .38 or (wanted==1 and .65 or 1)
+   local target=current>=8 and .42 or 1
    sound.Volume=math.min(target,sound.Volume+.075)
   end
  end
- track.Text=not enabled and "Music off" or current>0 and stations[current][2][cursors[current].index][2] or context>0 and "Loading / unavailable" or ""
  task.wait(.075)
 end
 sound:Destroy(); group:Destroy()
