@@ -245,6 +245,11 @@ local elapsed=0
 RunService.Heartbeat:Connect(function(dt)
 	if not active then return end
 	if not active.Parent then clear() return end
+	local gameplay=player.PlayerGui:FindFirstChild("MoggGameplayHUD")
+	local blocked=UIS.TouchEnabled and gameplay and gameplay:GetAttribute("TouchControlsBlocked")==true
+	touchRoot.Visible=UIS.TouchEnabled and not blocked
+	panel.Visible=not blocked
+	if blocked then table.clear(touchInputs) end
 	speed.Text=tostring(math.floor(math.abs(tonumber(active:GetAttribute("Speed")) or 0)+.5)).." studs/s"
 	elapsed+=dt if elapsed<0.1 then return end elapsed=0
 	local throttle=(pressed("forward") and 1 or 0)-(pressed("back") and 1 or 0)
