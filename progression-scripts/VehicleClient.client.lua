@@ -26,7 +26,6 @@ local function bind(n,k,title,key,pos)
 		if state==Enum.UserInputState.Begin then inputs[k]=true elseif state==Enum.UserInputState.End or state==Enum.UserInputState.Cancel then inputs[k]=false end
 		return Enum.ContextActionResult.Sink
 	end,false,3000,key)
-	CAS:SetTitle(n,title) CAS:SetPosition(n,pos)
 end
 -- Camera and floating building labels (local to this player).
 local cameraState=nil
@@ -210,7 +209,6 @@ local function clear()
 end
 local function button(n,title,key,pos,command)
 	CAS:BindActionAtPriority(n,function(_,state) if state==Enum.UserInputState.Begin then remote:FireServer(command) end return Enum.ContextActionResult.Sink end,false,3000,key)
-	CAS:SetTitle(n,title) CAS:SetPosition(n,pos)
 end
 local function seated(isSeated,seat)
 	clear()
