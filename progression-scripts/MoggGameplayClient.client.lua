@@ -589,6 +589,7 @@ local function openMenu(kind)
 	if os.clock()<captureUntil or (inCar() and (kind=='Inventory' or kind=='Abilities')) then return end
 	if menuKind==kind and modal.Visible then return end
 	stopHolding(); menuKind=kind; modal.Visible=true; signature=''; list.CanvasPosition=Vector2.zero; if renderMenu then renderMenu() end
+	if mobile.tutorialEvent then mobile.tutorialEvent('Menu',kind) end
 end
 local close=button(modal,'×',UDim2.new(1,-53,0,12),UDim2.fromOffset(39,34),closeMenu,palette.line); close.TextSize=22; close.ZIndex=12
 inventoryButton=button(hud,'I  BAG',UDim2.fromOffset(99,69),UDim2.fromOffset(49,17),function() if menuKind=='Inventory' then closeMenu() else openMenu('Inventory') end end,palette.line); inventoryButton.TextSize=10
@@ -687,7 +688,7 @@ renderMenu=function()
 	end
 	if k=='Main Menu' then
 		modalTitle.Text='MENU'
-		local entries={{'Inventory','INVENTORY'},{'Abilities','ABILITIES'},{'Jobs','CITY JOBS'},{'Progression','PROGRESSION'},{'Bounties','BOUNTIES'},{'Nearby','NEARBY SHOP'},{'Raid','NEARBY RAIDS'},{'Settings','SETTINGS'}}
+		local entries={{'Inventory','INVENTORY'},{'Abilities','ABILITIES'},{'Jobs','CITY JOBS'},{'Progression','PROGRESSION'},{'Bounties','BOUNTIES'},{'Nearby','NEARBY SHOP'},{'Raid','NEARBY RAIDS'},{'Settings','SETTINGS'},{'Tutorial','TUTORIAL'}}
 		if UIS.TouchEnabled then
 			infoRow('PLAYER STATS',('MOGG %s   /   STATUS %s   /   PSL %s   /   APPEAL %s   /   AURA +%s'):format(tostring(state.level),tostring(state.status or 0),tostring(state.psl or 0),tostring(state.appeal or 0),tostring(state.aura or 0)))
 			local rr=row(48); local b=button(rr,mobile.map and 'HIDE MAP' or 'SHOW MAP',UDim2.fromOffset(5,3),UDim2.new(1,-10,1,-6),function() mobile.map=not mobile.map; closeMenu() end,palette.line); b.ZIndex=13
@@ -703,6 +704,7 @@ renderMenu=function()
 				local rr=row(48); local b=button(rr,title,UDim2.fromOffset(5,3),UDim2.new(1,-10,1,-6),function()
 					if key=='Nearby' then closeMenu(); request:FireServer('OpenNearbyShop','')
 					elseif key=='Raid' then closeMenu(); request:FireServer('OpenRaidMenu','')
+					elseif key=='Tutorial' then closeMenu(); if mobile.tutorialStart then mobile.tutorialStart() end
 					else openMenu(key) end
 				end,palette.line); b.ZIndex=13
 			end
@@ -841,6 +843,74 @@ if UIS.TouchEnabled then
 	scalable(hud,700,390); scalable(hotbar,700,390); scalable(mobile.controls,700,390)
 else scalable(hud,850,590); scalable(hotbar,650,550) end
 scalable(pursuit,900,570); scalable(notice,540,500); scalable(modal,650,530); scaleGui()
+-- A short, non-blocking tutorial. All practical checks are local guidance only.
+-- Completion/skip persists with the existing profile; no gameplay rewards are attached.
+do
+	local t={step=0,seenState=false,moved=0,pending=0,retryAt=0}
+	mobile.tutorial=t
+	local touch=UIS.TouchEnabled
+	local steps={
+		{title='WELCOME TO MOGG CITY',body='Mog opponents, earn cash and upgrade your looks. Learn the basics in a few steps.',next='START'},
+		{title='MOVE AROUND',body=touch and 'Use the left thumbstick. Drag the screen to look around. Walk a short distance.' or 'Use WASD to move, Space to jump and the mouse to look around. Walk a short distance.',next='NEXT'},
+		{title='YOUR FIRST MOG',body=touch and 'Hold LASER and drag to aim at an NPC. NEXT cycles powers. Land a hit to continue.' or 'Aim at an NPC and hold 1 or left click to fire Laser Vision. Land a hit to continue.',next='NEXT'},
+		{title='COSMETICS & UPGRADES',body='Open Menu > Inventory. Equip owned cosmetics; stronger tiers improve your stats and powers. No purchase is required.',next='NEXT'},
+		{title='VISIT A SHOP',body=touch and 'Use the minimap to find a shop. Walk inside and tap its prompt. Buy upgrades with cash.' or 'Find a shop on the minimap. Walk inside and use the checkout prompt. Buy upgrades with cash.',next='NEXT'},
+		{title='EARN CASH',body='Open Menu > City Jobs. Pick a contract at the correct business. Mogging NPCs also earns cash and XP.',next='NEXT'},
+		{title='DRIVE THE CITY',body=touch and 'Approach a car and tap its entry prompt. Use the arrows, GAS and REV. Tap the radio to switch stations.' or 'Approach a car and use its entry prompt. WASD to drive, Space to brake, F to exit, N to switch radio.',next='NEXT'},
+		{title='POLICE & RAIDS',body='Crime raises your wanted level. Break police line of sight and survive the search timer. Raids pay more but attract security.',next='FINISH'}
+	}
+	local panel=frame(gui,UDim2.new(.5,0,0,touch and 48 or 101),UDim2.fromOffset(320,125),palette.base)
+	panel.Name='MoggTutorial'; panel.AnchorPoint=Vector2.new(.5,0); panel.BackgroundTransparency=.12; panel.Visible=false; panel.ZIndex=7; line(panel)
+	local heading=label(panel,'',UDim2.fromOffset(10,6),UDim2.new(1,-20,0,21),Enum.Font.GothamBold,palette.text); heading.TextSize=13; heading.ZIndex=8
+	local body=label(panel,'',UDim2.fromOffset(10,30),UDim2.new(1,-20,0,52),Enum.Font.GothamMedium,palette.text)
+	body.TextSize=13; body.TextWrapped=true; body.TextTruncate=Enum.TextTruncate.None; body.TextYAlignment=Enum.TextYAlignment.Top; body.ZIndex=8
+	local function finish()
+		t.step=0; panel.Visible=false
+		if state and not state.tutorialDone then t.pending=4; t.retryAt=0 end
+	end
+	local function advance()
+		if t.step<1 then return end
+		if t.step>=#steps then finish(); return end
+		t.step+=1; t.moved=0; t.lastPosition=nil; t.lastCharacter=nil
+	end
+	local next=button(panel,'START',UDim2.new(1,-102,1,-37),UDim2.fromOffset(94,31),advance,palette.line); next.ZIndex=8
+	local skip=button(panel,'SKIP TUTORIAL',UDim2.fromOffset(9,88),UDim2.fromOffset(117,31),finish,palette.line); skip.ZIndex=8; skip.TextSize=11
+	function mobile.tutorialStart()
+		t.step=1; t.moved=0; t.lastPosition=nil; t.lastCharacter=nil
+	end
+	function mobile.tutorialEvent(kind,value)
+		if t.step==3 and kind=='Hit' then advance()
+		elseif t.step==4 and kind=='Menu' and value=='Inventory' then advance()
+		elseif t.step==5 and kind=='Menu' and C.ShopNames[value] and value~='Jobs' then advance()
+		elseif t.step==6 and kind=='Menu' and (value=='Jobs' or value:match('^Jobs:')) then advance() end
+	end
+	function mobile.tutorialRender(char,h,r,driving,blocked)
+		if state and not t.seenState then
+			t.seenState=true
+			if not state.tutorialDone then mobile.tutorialStart() end
+		end
+		if state and state.tutorialDone then t.pending=0 end
+		if t.pending>0 and os.clock()>=t.retryAt then
+			t.pending-=1; t.retryAt=os.clock()+2; request:FireServer('TutorialDone','')
+		end
+		if t.step==2 and r and h and h.Health>0 and not driving and not blocked then
+			local pos=r.Position
+			if t.lastCharacter==char and t.lastPosition then
+				local delta=Vector3.new(pos.X-t.lastPosition.X,0,pos.Z-t.lastPosition.Z).Magnitude
+				if delta<=6 and h.MoveDirection.Magnitude>.05 then t.moved+=delta end
+			end
+			t.lastPosition=pos; t.lastCharacter=char
+			if t.moved>=12 then advance() end
+		elseif t.step==7 and driving then advance() end
+		local step=steps[t.step]
+		panel.Visible=step~=nil and not blocked and h~=nil and h.Health>0 and state~=nil
+		if not panel.Visible then return end
+		panel.Position=UDim2.new(.5,0,0,(state.wanted or 0)>0 and 100 or (touch and 48 or 101))
+		heading.Text=string.format('%d/%d  |  %s',t.step,#steps,step.title)
+		body.Text=step.body; next.Text=step.next
+	end
+	scalable(panel,touch and 780 or 950,touch and 480 or 600); scaleGui()
+end
 local capture=new('Frame',{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.fromRGB(9,12,16),BackgroundTransparency=.04,BorderSizePixel=0,Visible=false,Active=true,ZIndex=50},gui)
 local capTitle=label(capture,'RECRUITED',UDim2.fromScale(.08,.27),UDim2.fromScale(.84,.13),Enum.Font.GothamBlack,palette.gold,Enum.TextXAlignment.Center); capTitle.TextScaled=true; capTitle.ZIndex=51
 new('UITextSizeConstraint',{MaxTextSize=62},capTitle)
@@ -1775,7 +1845,7 @@ update.OnClientEvent:Connect(function(kind,a,b,c,d,e)
 		local flash=new('Frame',{Size=UDim2.fromScale(1,1),BackgroundColor3=palette.red,BackgroundTransparency=.90,BorderSizePixel=0,ZIndex=30,Active=false},gui)
 		local tag=label(flash,'-'..math.ceil(a)..' HP',UDim2.new(.5,-60,.5,70),UDim2.fromOffset(120,30),Enum.Font.GothamBlack,palette.red,Enum.TextXAlignment.Center); tag.TextSize=21; tag.ZIndex=31; tag.TextStrokeTransparency=.35
 		Tween:Create(flash,TweenInfo.new(.3),{BackgroundTransparency=1}):Play(); Tween:Create(tag,TweenInfo.new(.55),{TextTransparency=1,TextStrokeTransparency=1,Position=UDim2.new(.5,-60,.5,45)}):Play(); Debris:AddItem(flash,.6)
-	elseif kind=='Hit' then damageNumber(a,b,c)
+	elseif kind=='Hit' then damageNumber(a,b,c); if mobile.tutorialEvent then mobile.tutorialEvent('Hit') end
 	elseif kind=='Captured' then combatFeedback.sound('fail'); if jobUI.restoreCamera then jobUI.restoreCamera() end; showCapture(a)
 	elseif kind=='Notice' then
 		if type(a)=='string' then
@@ -2092,6 +2162,7 @@ Run.RenderStepped:Connect(function(dt)
 	local frozen=state and state.job and state.job.frozen
 	local blockedControls=not not (menuKind or frozen or jobUI.circuitOpen or jobUI.activityOpen or jobUI.timingOpen or capture.Visible)
 	if gui:GetAttribute('TouchControlsBlocked')~=blockedControls then gui:SetAttribute('TouchControlsBlocked',blockedControls) end
+	if mobile.tutorialRender then mobile.tutorialRender(char,h,r,driving,blockedControls or jobUI.cinematic or jobUI.routeHud or (state and state.job~=nil)) end
 	if UIS.TouchEnabled then
 		local combatVisible=not driving and not blockedControls and not jobUI.routeHud and not jobUI.cinematic and h~=nil and h.Health>0 and state~=nil
 		mobile.controls.Visible=combatVisible
