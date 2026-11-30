@@ -2934,7 +2934,9 @@ local function updateHud()
 	end
 	for _,pair in ipairs({{'STATUS','status'},{'PSL','psl'},{'APPEAL','appeal'}}) do local x=stats[pair[1]]; local value=state[pair[2]] or 0; x.val.Text=tostring(value)..'/100'; x.fill.Size=UDim2.fromScale(math.clamp(value/100,0,1),1) end
 	auraLabel.Text='AURA +'..state.aura
-	statusText.Text=(state.bountySelf or 0)>0 and ('BOUNTY ON YOU '..formatMoney(state.bountySelf)) or 'Q Mog  •  G Shop  •  H Bounty'
+	local saveStatus=player:GetAttribute('MoggSaveStatus') or 'CONNECTING'
+	statusText.Text=(state.bountySelf or 0)>0 and ('BOUNTY ON YOU '..formatMoney(state.bountySelf)) or ('SAVE: '..saveStatus)
+	statusText.TextColor3=(saveStatus=='SESSION ONLY' or saveStatus:find('FAILED',1,true)) and palette.red or palette.muted
 	pursuit.Visible=state.wanted>0
 	if state.wanted>0 then
 		star.Text=string.rep('★ ',state.wanted)..string.rep('☆ ',5-state.wanted)
@@ -2952,13 +2954,85 @@ end
 local combatFeedback={last={},chain=0,chainAt=0,shake=0}
 combatFeedback.label=label(gui,'',UDim2.new(.5,-115,.64,0),UDim2.fromOffset(230,33),Enum.Font.GothamBlack,palette.gold,Enum.TextXAlignment.Center)
 combatFeedback.label.TextSize=19; combatFeedback.label.TextStrokeTransparency=.25; combatFeedback.label.ZIndex=26; combatFeedback.label.Visible=false
-function combatFeedback.sound(kind)
-	local now=os.clock(); if now-(combatFeedback.last[kind] or -10)<(kind=='laser' and .28 or .14) then return end
+-- Feedback sounds use built-in files; spatial environmental sounds use
+-- Creator Store assets. If an asset cannot load, it does not block gameplay.
+combatFeedback.sounds={
+	laser={'electronicpingshort.wav',.12,1.65},heavy={'action_jump.mp3',.35,.72},hit={'button.wav',.3,.75},ko={'electronicpingshort.wav',.45,.78},guard={'electronicpingshort.wav',.35,1.2},mog={'electronicpingshort.wav',.35,1.05},
+	click={'button.wav',.18,1.4},open={'electronicpingshort.wav',.18,1.35},cash={'electronicpingshort.wav',.35,1.45},success={'electronicpingshort.wav',.4,1.1},fail={'electronicpingshort.wav',.28,.6},alarm={'electronicpingshort.wav',.45,.72},warning={'electronicpingshort.wav',.27,.85},photo={'button.wav',.3,1.8},task={'button.wav',.25,1.12},door={'rbxassetid://9114143099',.23,1.15},crash={'action_jump.mp3',.38,.55},hurt={'button.wav',.35,.55},dodge={'action_jump.mp3',.24,1.35},collect={'electronicpingshort.wav',.25,1.6}
+}
+function combatFeedback.sound(kind,position)
+	local now=os.clock(); if now-(combatFeedback.last[kind] or -10)<(kind=='laser' and .22 or .12) then return end
 	combatFeedback.last[kind]=now
-	local data=({laser={'electronicpingshort.wav',.12,1.65},heavy={'action_jump.mp3',.35,.72},hit={'button.wav',.3,.75},ko={'electronicpingshort.wav',.45,.78},guard={'electronicpingshort.wav',.35,1.2},mog={'electronicpingshort.wav',.35,1.05}})[kind]
-	if not data then return end
-	local sound=Instance.new('Sound'); sound.Name='Combat_'..kind; sound.SoundId='rbxasset://sounds/'..data[1]; sound.Volume=data[2]; sound.PlaybackSpeed=data[3]; sound.Parent=gui
-	sound:Play(); Debris:AddItem(sound,2)
+	local data=combatFeedback.sounds[kind]; if not data then return end
+	local sound=Instance.new('Sound'); sound.Name='Mogg_'..kind
+	sound.SoundId=data[1]:find('rbxassetid://',1,true) and data[1] or 'rbxasset://sounds/'..data[1]
+	sound.Volume=data[2]; sound.PlaybackSpeed=data[3]
+	if typeof(position)=='Vector3' then
+		local anchor=Instance.new('Part'); anchor.Name='MoggSoundAnchor'; anchor.Size=Vector3.new(.1,.1,.1); anchor.Transparency=1; anchor.Anchored=true; anchor.CanCollide=false; anchor.CanTouch=false; anchor.CanQuery=false; anchor.Position=position; anchor.Parent=fxRoot
+		sound.RollOffMinDistance=8; sound.RollOffMaxDistance=85; sound.Parent=anchor; Debris:AddItem(anchor,4)
+	else sound.Parent=gui; Debris:AddItem(sound,4) end
+	sound:Play()
+end
+do
+	local function connectButton(obj)
+		if obj:IsA('GuiButton') then obj.Activated:Connect(function() combatFeedback.sound('click') end) end
+	end
+	for _,obj in ipairs(gui:GetDescendants()) do connectButton(obj) end
+	gui.DescendantAdded:Connect(connectButton)
+	game:GetService('ProximityPromptService').PromptTriggered:Connect(function(_,who)
+		if who==player then combatFeedback.sound('click') end
+	end)
+	local ambient=Instance.new('Sound'); ambient.Name='MoggCityAmbience'; ambient.SoundId='rbxassetid://9112757705'; ambient.Looped=true; ambient.Volume=.13; ambient.Parent=gui; ambient:Play()
+	local tracked={}; local scan=0
+	local function loop(parent,name,id,maxDistance)
+		local snd=Instance.new('Sound'); snd.Name=name; snd.SoundId='rbxassetid://'..id; snd.Looped=true; snd.Volume=0; snd.RollOffMinDistance=10; snd.RollOffMaxDistance=maxDistance; snd.Parent=parent; snd:Play(); return snd
+	end
+	local function clear(m)
+		local item=tracked[m]; if not item then return end
+		for _,snd in pairs(item.sounds) do snd:Destroy() end; tracked[m]=nil
+	end
+	Run.Heartbeat:Connect(function(dt)
+		scan+=dt; if scan<.3 then return end; scan=0
+		if not gui.Parent then for m in pairs(tracked) do clear(m) end; return end
+		local _,_,r=rig(); if not r then return end
+		local candidates={}
+		for _,folderName in ipairs({'MoggTraffic','MoggPoliceAir'}) do
+			local folder=W:FindFirstChild(folderName)
+			if folder then for _,m in ipairs(folder:GetChildren()) do
+				if m:IsA('Model') and m.PrimaryPart then
+					local d=(m.PrimaryPart.Position-r.Position).Magnitude
+					local air=m:GetAttribute('MoggPoliceAir')==true
+					if d<(air and 270 or 110) then candidates[#candidates+1]={m=m,d=d,air=air} end
+				end
+			end end
+		end
+		table.sort(candidates,function(a,b) return a.d<b.d end)
+		local seen={}
+		for i=1,math.min(10,#candidates) do
+			local q=candidates[i]; local m=q.m; local primary=m.PrimaryPart; seen[m]=true
+			local item=tracked[m]
+			if not item then
+				item={sounds={},impact=m:GetAttribute('MoggHardImpact') or 0}; tracked[m]=item
+				if q.air then item.sounds.rotor=loop(primary,'MoggRotor',9113417360,270)
+				else
+					item.sounds.engine=loop(primary,'MoggEngine',6667206505,105)
+					if m:GetAttribute('MoggPoliceTarget') then item.sounds.siren=loop(primary,'MoggSiren',251931527,140) end
+				end
+			end
+			local speed=math.abs(tonumber(m:GetAttribute('MoggDriveSpeed')) or tonumber(m:GetAttribute('Speed')) or 0)
+			if item.sounds.engine then
+				local moving=m:GetAttribute('VehicleMode')~='Parked'
+				item.sounds.engine.Volume=moving and (.08+math.min(speed/65,1)*.18) or 0
+				item.sounds.engine.PlaybackSpeed=.7+math.min(speed/55,1.4)*.85
+			end
+			if item.sounds.siren then item.sounds.siren.Volume=.27 end
+			if item.sounds.rotor then item.sounds.rotor.Volume=.35 end
+			local impact=m:GetAttribute('MoggHardImpact') or 0
+			if impact~=item.impact then item.impact=impact; combatFeedback.sound('crash',primary.Position) end
+		end
+		for m in pairs(tracked) do if not seen[m] then clear(m) end end
+	end)
+	gui.Destroying:Connect(function() for m in pairs(tracked) do clear(m) end end)
 end
 function combatFeedback.show(text,col)
 	combatFeedback.label.Text=text; combatFeedback.label.TextColor3=col; combatFeedback.label.Visible=true; combatFeedback.untilAt=os.clock()+1.15
@@ -2975,11 +3049,18 @@ end)
 gui.Destroying:Connect(function() Run:UnbindFromRenderStep('MoggCombatFeedback') end)
 local function transient(kind,a,b,t,sourceId)
 	if fxCount>=42 or typeof(a)~='Vector3' or typeof(b)~='Vector3' then return end
-	if sourceId==player.UserId then
-		if kind=='Laser' then combatFeedback.sound('laser')
-		elseif kind=='Jaw' or kind=='Smash' or kind=='Charge' or kind=='Stomp' then combatFeedback.sound('heavy')
-		elseif kind=='Dodge' or kind=='Shield' then combatFeedback.sound('guard') end
-	end
+	if kind=='DoorOpen' or kind=='DoorClose' then combatFeedback.sound('door',a); return end
+	local soundKind=kind=='Laser' or kind=='PoliceLaser' or kind=='TurretLaser' and 'laser' or nil
+	if kind=='Laser' or kind=='PoliceLaser' or kind=='TurretLaser' then soundKind='laser'
+	elseif kind=='Jaw' or kind=='Smash' or kind=='Charge' or kind=='Stomp' or kind=='TurretPulse' or kind=='PoliceAreaHit' or kind=='PoliceHit' then soundKind='heavy'
+	elseif kind=='Dodge' then soundKind='dodge'
+	elseif kind=='Shield' or kind=='Brow' or kind=='Whip' then soundKind='guard'
+	elseif kind=='Mog' then soundKind='mog'
+	elseif kind:find('Warn',1,true) or kind:find('Lock',1,true) and kind:sub(1,6)=='Police' then soundKind='warning'
+	elseif kind=='JobPhoto' then soundKind='photo'
+	elseif kind=='JobMiss' then soundKind='fail'
+	elseif kind:sub(1,3)=='Job' then soundKind='task' end
+	if type(soundKind)=='string' then combatFeedback.sound(soundKind,sourceId==player.UserId and nil or a) end
 	if kind=='PoliceAimLock' then
 		local p=fxPart('PoliceAimLock',Color3.fromRGB(255,87,68)); fxCount+=1
 		beam(p,a,b,.30,palette.red); p.Transparency=.14
@@ -3082,6 +3163,13 @@ end
 update.OnClientEvent:Connect(function(kind,a,b,c,d,e)
 	if kind=='State' and type(a)=='table' then
 		if jobUI.restoreCamera and (not a.job or a.job.paused or (state and state.job and (state.job.id~=a.job.id or state.job.index~=a.job.index or (state.job.frozen and not a.job.frozen)))) then jobUI.restoreCamera() end
+		local previous=state
+		if previous then
+			if (a.wanted or 0)>(previous.wanted or 0) then combatFeedback.sound('alarm')
+			elseif (previous.wanted or 0)>0 and (a.wanted or 0)==0 then combatFeedback.sound('success')
+			elseif a.policePhase=='search' and (previous.wanted or 0)>(a.wanted or 0) then combatFeedback.sound('collect') end
+			if a.job and (not previous.job or a.job.id~=previous.job.id or a.job.index~=previous.job.index) then combatFeedback.sound('task') end
+		end
 		state=a; lastStateAt=os.clock(); combatPerks=C.Perks(state)
 		for _,ability in ipairs(C.Abilities) do combatStats[ability.id]=C.AbilityStats(state,ability.id) end
 		for id,remaining in pairs(state.cooldowns or {}) do if type(remaining)=='number' then localCooldown[id]=math.max(localCooldown[id] or 0,lastStateAt+remaining) end end
@@ -3091,20 +3179,31 @@ update.OnClientEvent:Connect(function(kind,a,b,c,d,e)
 	elseif kind=='CombatDefense' and type(a)=='string' then
 		combatFeedback.sound('guard'); combatFeedback.show(a=='DODGE' and 'PERFECT DODGE' or a=='BLOCK' and 'SHIELD BLOCK' or 'COUNTER HIT',a=='COUNTER' and palette.gold or palette.teal)
 	elseif kind=='PoliceDamage' and type(a)=='number' then
+		combatFeedback.sound('hurt')
 		combatFeedback.shake=math.max(combatFeedback.shake,math.min(.036,.008+a*.0005))
 		local flash=new('Frame',{Size=UDim2.fromScale(1,1),BackgroundColor3=palette.red,BackgroundTransparency=.90,BorderSizePixel=0,ZIndex=30,Active=false},gui)
 		local tag=label(flash,'-'..math.ceil(a)..' HP',UDim2.new(.5,-60,.5,70),UDim2.fromOffset(120,30),Enum.Font.GothamBlack,palette.red,Enum.TextXAlignment.Center); tag.TextSize=21; tag.ZIndex=31; tag.TextStrokeTransparency=.35
 		Tween:Create(flash,TweenInfo.new(.3),{BackgroundTransparency=1}):Play(); Tween:Create(tag,TweenInfo.new(.55),{TextTransparency=1,TextStrokeTransparency=1,Position=UDim2.new(.5,-60,.5,45)}):Play(); Debris:AddItem(flash,.6)
 	elseif kind=='Hit' then damageNumber(a,b,c)
-	elseif kind=='Captured' then if jobUI.restoreCamera then jobUI.restoreCamera() end; showCapture(a)
+	elseif kind=='Captured' then combatFeedback.sound('fail'); if jobUI.restoreCamera then jobUI.restoreCamera() end; showCapture(a)
 	elseif kind=='Notice' then
-		if type(a)=='string' and a:sub(1,7)=='MOGGED!' then combatFeedback.sound('mog'); combatFeedback.show(a,palette.gold) end
+		if type(a)=='string' then
+			local text=a:upper()
+			if a:sub(1,7)=='MOGGED!' then combatFeedback.sound('mog'); combatFeedback.show(a,palette.gold)
+			elseif text:find('FAILED',1,true) or text:find('NOT ENOUGH',1,true) or text:find('OUTMOGGED',1,true) or text:find('CANCELLED',1,true) then combatFeedback.sound('fail')
+			elseif text:find('RADIO CALL',1,true) or text:find('SECURITY CALLING',1,true) or text:find('VISUAL CONTACT',1,true) or text:find('AIR SUPPORT',1,true) then combatFeedback.sound('alarm')
+			elseif text:find('COMPLETE!',1,true) or text:find('ALARM PREVENTED',1,true) then combatFeedback.sound('success')
+			elseif text:find('PURCHASED',1,true) or text:find('SOLD',1,true) or text:find('+$',1,true) or text:find('UNLOCKED',1,true) then combatFeedback.sound('cash')
+			elseif text:find('COLLECTED',1,true) or text:find('SECURITY DISABLED',1,true) then combatFeedback.sound('collect')
+			else combatFeedback.sound('open') end
+		end
 		notify(a)
-	elseif kind=='Shop' and type(a)=='string' then openMenu(a)
+	elseif kind=='Shop' and type(a)=='string' then combatFeedback.sound('open'); openMenu(a)
 	elseif kind=='FX' then
 		if a=='Laser' and e==player.UserId then combatFeedback.sound('laser') end
 		if not (a=='Laser' and e==player.UserId and holding=='Laser' and predicted[1].Transparency<1) then transient(a,b,c,d,e) end
 	elseif kind=='Car' and typeof(a)=='Vector3' then
+		combatFeedback.sound('collect')
 		local marker=new('Part',{Name='GarageMarker',Size=Vector3.new(.1,.1,.1),Position=a+Vector3.new(0,4,0),Transparency=1,Anchored=true,CanCollide=false,CanTouch=false,CanQuery=false},fxRoot)
 		local billboard=new('BillboardGui',{Size=UDim2.fromOffset(140,32),AlwaysOnTop=true,MaxDistance=160},marker)
 		local text=label(billboard,'▼ YOUR CAR',UDim2.new(),UDim2.fromScale(1,1),Enum.Font.GothamBold,palette.gold,Enum.TextXAlignment.Center); text.TextStrokeTransparency=.25
@@ -9348,7 +9447,18 @@ local function createLamp(x, z, towardX, towardZ)
 	model.Parent = folder
 
 	local yaw = math.atan2(-towardX, -towardZ)
-	local cf = CFrame.new(x, 0, z) * CFrame.Angles(0, yaw, 0)
+	-- Sit on the real sidewalk surface, not the global Y=0 plane.
+	local params=RaycastParams.new()
+	params.FilterType=Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances={map}
+	params.RespectCanCollide=true; params.IgnoreWater=true
+	local y=-math.huge
+	for _,off in ipairs({Vector2.zero,Vector2.new(-.85,-.85),Vector2.new(-.85,.85),Vector2.new(.85,-.85),Vector2.new(.85,.85)}) do
+		local hit=Workspace:Raycast(Vector3.new(x+off.X,4,z+off.Y),Vector3.new(0,-12,0),params)
+		if hit then y=math.max(y,hit.Position.Y) end
+	end
+	if y==-math.huge then y=0 end
+	local cf = CFrame.new(x, y+.025, z) * CFrame.Angles(0, yaw, 0)
 	local height = SETTINGS.PoleHeight
 
 	makePart("LampBase", Vector3.new(2.2, 0.7, 2.2), cf * CFrame.new(0, 0.35, 0),
@@ -11232,7 +11342,13 @@ local function playerStep(c,dt)
 	local yaw=c.yaw-c.steerSmooth*c.t.turn*turnFactor*dt*(c.speed>=0 and 1 or -1)
 	local delta=direction(yaw)*c.speed*dt
 	local p=c.p+delta local y=ground(c,p)
-	if not y or policeObstruction(c,p,yaw) or blocked(c,delta,yaw) then c.speed=0 return end
+	if not y or policeObstruction(c,p,yaw) or blocked(c,delta,yaw) then
+		if math.abs(c.speed)>=18 and os.clock()>=(c.impactReady or 0) then
+			c.impactReady=os.clock()+1.5
+			c.model:SetAttribute('MoggHardImpact',(c.model:GetAttribute('MoggHardImpact') or 0)+1)
+		end
+		c.speed=0; return
+	end
 	c.p=p c.y=approach(c.y,y,8*dt) c.yaw=yaw pose(c)
 end
 -- Advance through short curve samples without dropping the remaining frame distance.
@@ -11834,6 +11950,7 @@ RunService.Heartbeat:Connect(function(dt)
 			remove(i,c) continue
 		end
 		if attributeTimer>=0.15 then
+			c.model:SetAttribute('MoggDriveSpeed',c.speed)
 			local displayedSpeed=math.floor(math.abs(c.speed)+0.5)
 			if c.lastDisplayedSpeed~=displayedSpeed then
 				c.lastDisplayedSpeed=displayedSpeed c.model:SetAttribute("Speed",displayedSpeed)
@@ -13912,13 +14029,21 @@ local function cleanData(raw)
 	end
 	return d
 end
--- Live servers use a session lease. Studio is intentionally isolated from live saves.
+-- Studio uses a separate test store; never overwrite production profiles.
 local store
-if not Run:IsStudio() then local ok,result=pcall(function() return DS:GetDataStore('MoggGameplay_v1') end); if ok then store=result end end
+local studio=Run:IsStudio()
+local storeName=studio and 'MoggGameplay_StudioTest_v1' or 'MoggGameplay_v1'
+do
+	local ok,result=pcall(function() return DS:GetDataStore(storeName) end)
+	if ok then store=result else warn('[Mogg] DataStore unavailable:',result) end
+end
 local session=game.JobId..':'..Http:GenerateGUID(false)
 local LEASE=180
 local function load(p)
-	if Run:IsStudio() then return C.Starter(),false end
+	if studio and game.GameId==0 then
+		warn('[Mogg] Unpublished place: progress is session-only. Publish a private test experience and enable Studio API access.')
+		return C.Starter(),false
+	end
 	if not store then return nil,false end
 	for i=1,3 do
 		local locked=false
@@ -13930,6 +14055,14 @@ local function load(p)
 			end)
 		end)
 		if ok and result and result.session==session then return cleanData(result.data),true end
+		if not ok then
+			local err=tostring(result); local lower=err:lower()
+			warn('[Mogg] Profile load attempt '..i..': '..err)
+			if studio and (lower:find('studioaccesstoapisnotallowed',1,true) or lower:find('api access is not enabled',1,true) or lower:find('studio access to api services',1,true) or lower:find('403',1,true)) then
+				warn('[Mogg] Studio API disabled: session-only test. No existing save will be overwritten.')
+				return C.Starter(),false
+			end
+		end
 		if i<3 and p.Parent==Players then task.wait(2*i) end
 	end
 	return nil,false
@@ -13942,23 +14075,32 @@ local function save(p,s,release)
 		while s.saving and clock()<untilTime do task.wait(.1) end
 		if s.saving then return false end
 	end
-	s.saving=true
+	s.saving=true; s.nextSaveAttempt=clock()+8
+	if p.Parent==Players then p:SetAttribute('MoggSaveStatus','SAVING') end
+	local revision=s.saveRevision or 0
 	local snapshot=cleanData(s.d)
-	local lost=false
-	local ok,result=pcall(function()
-		return store:UpdateAsync('u_'..p.UserId,function(old)
-			if type(old)~='table' or old.session~=session then lost=true; return nil end
-			if release then return {data=snapshot,expires=0} end
-			return {data=snapshot,session=session,expires=os.time()+LEASE}
+	local lost=false; local ok,result
+	for attempt=1,(release and 3 or 2) do
+		ok,result=pcall(function()
+			return store:UpdateAsync('u_'..p.UserId,function(old)
+				if type(old)~='table' or old.session~=session then lost=true; return nil end
+				if release then return {data=snapshot,expires=0} end
+				return {data=snapshot,session=session,expires=os.time()+LEASE}
+			end)
 		end)
-	end)
+		if lost or (ok and result) then break end
+		if attempt<(release and 3 or 2) then task.wait(attempt) end
+	end
 	s.saving=false
 	if not ok or lost or not result then
 		warn('[Mogg] Save failed:',p.UserId, lost and 'lease lost' or tostring(result))
+		if p.Parent==Players then p:SetAttribute('MoggSaveStatus','SAVE FAILED / RETRY') end
 		if lost and p.Parent==Players and not s.closing then s.closing=true; p:Kick('Your profile was opened elsewhere. Please rejoin.') end
 		return false
 	end
-	s.lastSave=clock(); return true
+	s.lastSave=clock(); s.savedRevision=revision
+	if p.Parent==Players then p:SetAttribute('MoggSaveStatus',(s.saveRevision or 0)==revision and (studio and 'TEST SAVED' or 'SAVED') or 'SAVE PENDING') end
+	return true
 end
 local function snapshot(p,s)
 	local status,psl,appeal=C.Stats(s.d)
@@ -13984,7 +14126,11 @@ local function setLeader(p,s)
 		local v=leader:FindFirstChild(name) or instance('IntValue',name,leader); if v:IsA('IntValue') then v.Value=value end
 	end
 end
-local function changed(p,s) send(p,s); setLeader(p,s) end
+local function changed(p,s)
+	s.saveRevision=(s.saveRevision or 0)+1
+	if s.persist and not s.saving and p.Parent==Players then p:SetAttribute('MoggSaveStatus','SAVE PENDING') end
+	send(p,s); setLeader(p,s)
+end
 -- Shared perks apply on equip and respawn. Preserve HP percentage to prevent swap-healing.
 local function applyPerks(p,s)
 	s.perks=C.Perks(s.d)
@@ -14779,7 +14925,9 @@ do
 		for _,shop in ipairs(shops) do local room=shop.room; if room then
 			local open=false
 			for _,player in ipairs(Players:GetPlayers()) do local pos=posOf(player); if pos then local q=room.cf:PointToObjectSpace(pos); if math.abs(q.X)<room.gap*.75 and math.abs(q.Z-room.d/2)<8 and math.abs(q.Y)<7 then open=true; break end end end
-			if room.open~=open then room.open=open; for _,v in ipairs(room.doors) do
+			if room.open~=open then
+				if room.open~=nil then effect(open and 'DoorOpen' or 'DoorClose',room.entry,room.entry,1) end
+				room.open=open; for _,v in ipairs(room.doors) do
 				v.part.CanCollide=not open; v.part.CanQuery=not open
 				v.part.CFrame=room.cf*CFrame.new(v.side*(room.gap/4+(open and room.gap/2 or 0)),3.9,room.d/2+.08)
 			end end
@@ -15483,12 +15631,29 @@ do
 		-- Entering/leaving a normal car shifts the observed position a few studs.
 		if moved>30+dt*110 then Jobs.cancel(p,s,'Job failed: invalid movement.'); return end
 		j.lastPos=pos; j.lastSample=now
-		if j.id=='Taxi' and car and j.index%2==0 then
-			local speed=math.abs(tonumber(car:GetAttribute('Speed')) or 0)
-			if j.comfortSpeed then local acceleration=math.abs(speed-j.comfortSpeed)/dt; if acceleration>25 then j.comfort=math.max(0,(j.comfort or 100)-math.min(dt,.25)*11); j.comfortAlert='HARSH ACCELERATION / BRAKING'; j.comfortAlertUntil=now+1.2 end end
-			if speed>48 then j.comfort=math.max(0,(j.comfort or 100)-math.min(dt,.25)*5); j.comfortAlert='SPEEDING'; j.comfortAlertUntil=now+1.2 end
-			j.comfortSpeed=speed
-		else j.comfortSpeed=nil end
+		if j.id=='Taxi' and car and j.index%2==0 and not s.sceneFreeze then
+			local speed=math.abs(tonumber(car:GetAttribute('MoggDriveSpeed')) or tonumber(car:GetAttribute('Speed')) or 0)
+			local impact=car:GetAttribute('MoggHardImpact') or 0
+			if not j.comfortSample or j.comfortCar~=car then
+				j.comfortCar=car; j.comfortSample=now; j.comfortSpeed=speed; j.comfortImpact=impact; j.comfortFast=0; j.comfortRough=0; j.comfortCalm=now
+			elseif now-j.comfortSample>=.5 then
+				local elapsed=math.min(1.5,now-j.comfortSample)
+				local acceleration=math.abs(speed-j.comfortSpeed)/math.max(.5,now-j.comfortSample)
+				j.comfortSample=now; j.comfortSpeed=speed
+				j.comfortFast=speed>62 and (j.comfortFast or 0)+elapsed or 0
+				j.comfortRough=acceleration>36 and math.max(speed,j.comfortPrevious or speed)>12 and (j.comfortRough or 0)+elapsed or 0
+				local penalty,reason=0,nil
+				if impact~=j.comfortImpact then penalty=7; reason='COLLISION'
+				elseif j.comfortFast>=2 then penalty=1.5*elapsed; reason='EXCESSIVE SPEED'
+				elseif j.comfortRough>=1 then penalty=2*elapsed; reason='HARSH DRIVING' end
+				j.comfortImpact=impact; j.comfortPrevious=speed
+				if penalty>0 then
+					j.comfort=math.max(0,(j.comfort or 100)-penalty); j.comfortAlert=reason; j.comfortAlertUntil=now+1.8; j.comfortCalm=now
+				elseif now-(j.comfortCalm or now)>=3 then
+					j.comfort=math.min(100,(j.comfort or 100)+1.2*elapsed)
+				end
+			end
+		else j.comfortSample=nil; j.comfortCar=nil; j.comfortPrevious=nil end
 		if (j.id=='Fitness' or j.id=='Strength') and carFor(h) then Jobs.cancel(p,s,'Fitness circuit must be completed on foot.'); return end
 		if j.car and (not j.car.Parent or (tonumber(j.car:GetAttribute('MoggVehicleHealth')) or 1)<=0) then Jobs.cancel(p,s,'Job failed: vehicle destroyed.'); return end
 		if j.car and car~=j.car then
@@ -16441,7 +16606,7 @@ local function playerAdded(p)
 	loading[p]=nil
 	if not ok then
 		warn('[Mogg 2.5] Profile load error for',p.UserId,tostring(d))
-		if Run:IsStudio() then d,persist=C.Starter(),false else d=nil end
+		d=nil -- Unexpected load errors must never replace a saved profile with defaults.
 	end
 	if not d then p:SetAttribute('MoggProfileStatus','Load failed') end
 	if not d then if p.Parent==Players then p:Kick('Unable to safely load Mogg profile. Please rejoin.') end; return end
@@ -16454,7 +16619,7 @@ local function playerAdded(p)
 	local s={d=d,persist=persist,aura=0,energy=100,wanted=0,pursuitEnd=0,mission=d.mission==true,cooldowns={},lastSave=clock(),tokens=24,tokenAt=clock(),spawnProtect=clock()+8}
 	if p.Parent~=Players then save(p,s,true); return end
 	if pendingCapture then s.capture=pendingCapture; s.captureUntil=clock()+6 end
-	states[p]=s; p:SetAttribute('MoggProfileStatus','Ready'); print('[Mogg 2.5] Profile ready:',p.Name); setLeader(p,s)
+	states[p]=s; p:SetAttribute('MoggProfileStatus','Ready'); p:SetAttribute('MoggSaveStatus',persist and (studio and 'TEST SAVED' or 'SAVED') or 'SESSION ONLY'); print('[Mogg 2.5] Profile ready:',p.Name); setLeader(p,s)
 	p.CharacterAdded:Connect(function(char) onCharacter(p,s,char) end)
 	if p.Character then task.spawn(onCharacter,p,s,p.Character) end
 	changed(p,s)
@@ -17170,7 +17335,7 @@ Run.Heartbeat:Connect(function(dt)
 					elseif not s.raidRoom and not s.raidPoliceAt and desired>0 and recent and now>=(s.spawnProtect or 0) and (s.captureUntil or 0)<=now then startPursuit(p,s,desired) end
 				end
 				send(p,s); setLeader(p,s)
-				if s.persist and not s.saving and now-s.lastSave>=60 then s.lastSave=now; task.spawn(save,p,s,false) end
+				if s.persist and not s.saving and now>=(s.nextSaveAttempt or 0) and (now-s.lastSave>=60 or ((s.saveRevision or 0)~=(s.savedRevision or 0) and now-s.lastSave>=15)) then task.spawn(save,p,s,false) end
 			end end
 		for m,d in pairs(drops) do if now-d.created>75 then drops[m]=nil; m:Destroy() end end
 		for k,untilTime in pairs(Bounty.pairCooldown) do if now>=untilTime then Bounty.pairCooldown[k]=nil end end
@@ -17179,7 +17344,7 @@ Run.Heartbeat:Connect(function(dt)
 end)
 remotes:SetAttribute('ServerReady',true)
 RS:SetAttribute('MoggGameplayBoot','2.5: Server ready')
-print('[Mogg 2.5] Gameplay server ready. Studio saves disabled; live profiles use session leases.')]]></ProtectedString>
+print('[Mogg 2.5] Gameplay server ready. DataStore:',storeName)]]></ProtectedString>
 					<bool name="Disabled">false</bool>
 					<Content name="LinkedSource"><null></null></Content>
 					<token name="RunContext">0</token>
