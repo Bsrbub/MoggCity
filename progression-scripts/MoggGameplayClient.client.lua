@@ -374,9 +374,9 @@ do
 	title.TextSize=13; title.TextWrapped=true; title.TextTruncate=Enum.TextTruncate.None; title.ZIndex=36
 	scalable(panel,700,390)
 	local queue={}; local current=nil; local remaining=0; local animation=nil
-	function achievementToast.push(name)
+	function achievementToast.push(name,kind)
 		if type(name)~='string' or name=='' then return end
-		table.insert(queue,name)
+		table.insert(queue,(kind=='mission' and 'Mission Successful: ' or 'Achievement Unlocked: ')..name)
 	end
 	function achievementToast.progress(previous,nextState)
 		if not previous or not previous.progress or not nextState.progress then return end
@@ -397,13 +397,7 @@ do
 		if type(text)~='string' then return end
 		-- Server emits this format only after paying a completed contract.
 		local name=text:match('^(.-) COMPLETE! %+%$')
-		if not name then
-			name=text:match('^STOLEN VEHICLE UNLOCKED: (.-) /')
-			if name then name='Vehicle Unlocked: '..name
-			elseif text:match('^ESCAPED!') then name='Police Escape'
-			elseif text:match('^BOUNTY CLAIMED:') then name='Bounty Claimed' end
-		end
-		if name then achievementToast.push(name) end
+		if name then achievementToast.push(name,'mission') end
 	end
 	function achievementToast.render(dt,blocked)
 		if blocked then
@@ -416,7 +410,7 @@ do
 		end
 		if not current and #queue>0 then
 			current=table.remove(queue,1); remaining=3.6
-			title.Text='Achievement Unlocked: '..current
+			title.Text=current
 			panel.Position=UDim2.new(.5,0,1,y+12); panel.Visible=true
 			if animation then animation:Cancel() end
 			animation=Tween:Create(panel,TweenInfo.new(.18,Enum.EasingStyle.Quad,Enum.EasingDirection.Out),{Position=target}); animation:Play()
