@@ -361,6 +361,7 @@ local function notify(text)
 	noticeText.Text=tostring(text); notice.Visible=true; noticeAt=os.clock()+4.5
 end
 local crosshair=label(gui,'+',UDim2.fromScale(.5,.5),UDim2.fromOffset(25,25),Enum.Font.GothamBold,palette.text,Enum.TextXAlignment.Center); crosshair.AnchorPoint=Vector2.new(.5,.5); crosshair.TextSize=20; crosshair.TextTransparency=.28
+if UIS.TouchEnabled then crosshair.TextTransparency=.05; crosshair.TextStrokeTransparency=.35; crosshair.ZIndex=9 end
 local hotbar=frame(gui,UDim2.new(.5,0,1,-18),UDim2.fromOffset(418,82),palette.base); hotbar.AnchorPoint=Vector2.new(.5,1); hotbar.BackgroundTransparency=.25; line(hotbar)
 local energy=label(hotbar,'AURA ENERGY —',UDim2.fromOffset(8,2),UDim2.fromOffset(194,13),Enum.Font.GothamBold,palette.teal); energy.TextSize=11
 local hp=label(hotbar,'HP —',UDim2.fromOffset(212,2),UDim2.fromOffset(198,13),Enum.Font.GothamBold,palette.red,Enum.TextXAlignment.Right); hp.TextSize=11
@@ -435,7 +436,7 @@ local function aimPoint()
 				local worldDistance=(target.Position-head.Position).Magnitude; if worldDistance>116 then return end
 				local screen,visible=cam:WorldToViewportPoint(target.Position); if not visible or screen.Z<=0 then return end
 				local distance=(Vector2.new(screen.X,screen.Y)-cursor).Magnitude
-				local limit=math.clamp(vp.Y*(police and .145 or .085),police and 70 or 35,police and 150 or 82)
+				local limit=UIS.TouchEnabled and math.clamp(vp.Y*.095,24,58) or math.clamp(vp.Y*(police and .145 or .085),police and 70 or 35,police and 150 or 82)
 				if police and worldDistance<23 then limit=limit*1.35 end
 				if distance>limit then return end
 				local score=distance+(police and 0 or 20)+worldDistance*.12
@@ -444,7 +445,12 @@ local function aimPoint()
 				if not W:Raycast(head.Position,target.Position-head.Position,aimParams) then best=score; aimCache.target=target end
 			end
 			local actors=W:FindFirstChild('MoggGameplayNPCs')
-			if actors then for _,m in ipairs(actors:GetChildren()) do if m:GetAttribute('Police') and m:GetAttribute('MoggPoliceTarget')==player.UserId and not m:GetAttribute('Airborne') and (m:GetAttribute('Health') or 0)>0 then consider(m:FindFirstChild('Head'),m,true) end end end
+			if actors then for _,m in ipairs(actors:GetChildren()) do
+				local police=m:GetAttribute('Police') and m:GetAttribute('MoggPoliceTarget')==player.UserId
+				if (police or (UIS.TouchEnabled and not m:GetAttribute('Police'))) and not m:GetAttribute('Airborne') and (m:GetAttribute('Health') or 0)>0 then
+					consider(m:FindFirstChild('Head') or m.PrimaryPart,m,police)
+				end
+			end end
 			local traffic=W:FindFirstChild('MoggTraffic')
 			if traffic and state and state.wanted>0 then for _,m in ipairs(traffic:GetChildren()) do if m:IsA('Model') and m:GetAttribute('MoggPoliceTarget')==player.UserId and (m:GetAttribute('MoggPoliceHealth') or 0)>0 then consider(m.PrimaryPart,m,true) end end end
 			for _,other in ipairs(Players:GetPlayers()) do if other~=player then local c=other.Character; local h=c and c:FindFirstChildOfClass('Humanoid'); local target=c and (c:FindFirstChild('Head') or c:FindFirstChild('HumanoidRootPart')); if h and h.Health>0 and target then consider(target,c,false) end end end
@@ -454,7 +460,8 @@ local function aimPoint()
 			local owner=target.Parent
 			if not owner:GetAttribute('Airborne') and (owner:GetAttribute('Health') or owner:GetAttribute('MoggPoliceHealth') or 1)>0 then
 				aimParams.FilterDescendantsInstances={char,fxRoot,owner}
-				if not W:Raycast(head.Position,target.Position-head.Position,aimParams) then return target.Position,true,cursor end
+				local screen,visible=cam:WorldToViewportPoint(target.Position)
+				if (not UIS.TouchEnabled or (visible and (Vector2.new(screen.X,screen.Y)-cursor).Magnitude<=math.clamp(vp.Y*.12,30,70))) and not W:Raycast(head.Position,target.Position-head.Position,aimParams) then return target.Position,true,cursor end
 			end
 		end
 	end
@@ -483,10 +490,77 @@ local function cast(id,point)
 	request:FireServer('Ability',id,aim)
 	return true
 end
-local function stopHolding() holding=nil; holdToken=nil; hideBeam() end
+-- Touch laser: the firing finger is also a camera drag surface.
+local function stopHolding()
+	holding=nil; holdToken=nil; hideBeam()
+	local a=mobile.laserAim; mobile.laserAim=nil
+	if a then
+		local cam=a.cam
+		if cam==W.CurrentCamera and cam.CameraType==Enum.CameraType.Scriptable and not player:GetAttribute('MoggMissionCamera') then
+			if a.subject and a.subject.Parent then cam.CameraSubject=a.subject end
+			cam.CameraType=a.kind
+		end
+	end
+end
+function mobile.beginAim(input)
+	if not UIS.TouchEnabled or input.UserInputType~=Enum.UserInputType.Touch then return end
+	local cam=W.CurrentCamera; local _,h,r=rig()
+	if not cam or not h or not r or cam.CameraType==Enum.CameraType.Scriptable then return end
+	local look=cam.CFrame.LookVector
+	local focus=cam.Focus.Position
+	local offset=focus-r.Position
+	if offset.Magnitude>7 then offset=Vector3.new(0,2,0); focus=r.Position+offset end
+	local distance=math.clamp((cam.CFrame.Position-focus).Magnitude,.5,20)
+	mobile.laserAim={cam=cam,kind=cam.CameraType,subject=cam.CameraSubject,yaw=math.atan2(-look.X,-look.Z),pitch=math.asin(math.clamp(look.Y,-1,1)),distance=distance,offset=offset,positions={[input]=Vector2.new(input.Position.X,input.Position.Y)}}
+	cam.CameraType=Enum.CameraType.Scriptable
+	aimCache.at=0
+end
+function mobile.updateAim()
+	local a=mobile.laserAim
+	if not a then return end
+	local cam=W.CurrentCamera; local char,h,r=rig()
+	if cam~=a.cam or not h or h.Health<=0 or not r or player:GetAttribute('MoggMissionCamera') then stopHolding(); return end
+	local focus=r.Position+a.offset
+	local rotation=CFrame.fromOrientation(a.pitch,a.yaw,0)
+	local desired=focus-rotation.LookVector*a.distance
+	local delta=desired-focus
+	if delta.Magnitude>.01 then
+		local params=RaycastParams.new(); params.FilterType=Enum.RaycastFilterType.Exclude; params.FilterDescendantsInstances={char,fxRoot}; params.RespectCanCollide=true; params.IgnoreWater=true
+		local hit=W:Raycast(focus,delta,params)
+		if hit then desired=focus+delta.Unit*math.max(.25,hit.Distance-.35) end
+	end
+	cam.CFrame=CFrame.lookAt(desired,desired+rotation.LookVector); cam.Focus=CFrame.new(focus)
+end
+UIS.TouchStarted:Connect(function(input,processed)
+	local a=mobile.laserAim
+	if a and not processed and input~=holdToken and input.Position.X>a.cam.ViewportSize.X*.45 then
+		a.positions[input]=Vector2.new(input.Position.X,input.Position.Y)
+	end
+end)
+UIS.TouchMoved:Connect(function(input)
+	local a=mobile.laserAim
+	if not a then return end
+	local previous=a.positions[input]
+	if not previous then return end
+	local position=Vector2.new(input.Position.X,input.Position.Y)
+	local delta=position-previous; a.positions[input]=position
+	local sensitivity=2.8/math.max(300,a.cam.ViewportSize.Y)
+	a.yaw-=delta.X*sensitivity
+	a.pitch=math.clamp(a.pitch-delta.Y*sensitivity,-1.25,1.15)
+	aimCache.at=0
+end)
+UIS.TouchEnded:Connect(function(input)
+	local a=mobile.laserAim
+	if a then a.positions[input]=nil end
+	if input==holdToken then stopHolding() end
+end)
 local function startSlot(i,token)
 	local id=hotIds[i] or (i==8 and 'Dodge' or i==9 and 'Shield'); if not id then return end; if id=='Laser' then
-		if canCast(id) then holding=id; holdToken=token; nextLaser=os.clock(); if cast(id) then nextLaser=localCooldown[id] end end
+		if canCast(id) then
+			holding=id; holdToken=token; nextLaser=os.clock()
+			if token then mobile.beginAim(token) end
+			if cast(id) then nextLaser=localCooldown[id] end
+		end
 	else cast(id) end
 end
 for i=1,#hotIds do
@@ -638,7 +712,7 @@ renderMenu=function()
 		local rr=row(64); local b=button(rr,'TOGGLE DAY / NIGHT',UDim2.fromOffset(8,10),UDim2.new(1,-16,0,44),function()
 			local event=RS:FindFirstChild('MoggDayNightEvent'); if event and event:IsA('RemoteEvent') then event:FireServer() end
 		end,palette.line); b.ZIndex=13
-		infoRow('CONTROLS',UIS.TouchEnabled and 'Move with the thumbstick. Drag to look. Tap NEXT to select an ability, then tap or hold its attack button. Use the driving arrows and tap prompts.' or 'WASD to move. 1–7 abilities, X dodge, V shield, I inventory, B abilities, J jobs, R raids, N radio.')
+		infoRow('CONTROLS',UIS.TouchEnabled and 'Move with the thumbstick. Drag to look. Tap NEXT to select an ability. Hold LASER and drag the same finger to aim; release to stop. Use the driving arrows and tap prompts.' or 'WASD to move. 1–7 abilities, X dodge, V shield, I inventory, B abilities, J jobs, R raids, N radio.')
 		local back=row(48); local b2=button(back,'BACK TO MENU',UDim2.fromOffset(5,3),UDim2.new(1,-10,1,-6),function() openMenu('Main Menu') end,palette.line); b2.ZIndex=13
 	elseif k=='Progression' then
 		local p=state.progress
@@ -760,7 +834,7 @@ if UIS.TouchEnabled then
 	mobile.attack.InputBegan:Connect(function(input)
 		if input.UserInputType==Enum.UserInputType.Touch or input.UserInputType==Enum.UserInputType.MouseButton1 then startSlot(mobile.slot,input) end
 	end)
-	mobile.attack.InputEnded:Connect(function(input) if holdToken==input then stopHolding() end end)
+	-- Global input end owns laser release; dragging outside this button does not cancel it.
 	mobile.controls.Visible=false
 	pursuit.Position=UDim2.new(.5,0,0,48)
 	notice.Position=UDim2.new(.5,0,.24,0)
@@ -2035,6 +2109,7 @@ Run.RenderStepped:Connect(function(dt)
 	if crosshair.Visible then
 		local cam=W.CurrentCamera; if cam then local vp=cam.ViewportSize; local cursor=not UIS.TouchEnabled and UIS.MouseEnabled and UIS.MouseBehavior==Enum.MouseBehavior.Default and UIS:GetMouseLocation() or Vector2.new(vp.X*.5,vp.Y*.5); crosshair.Position=UDim2.fromOffset(cursor.X,cursor.Y) end
 	end
+	if mobile.laserAim then mobile.updateAim() end
 	if holding=='Laser' and r and canCast('Laser') then
 		local head=char:FindFirstChild('Head') or r; local aim,locked=aimPoint(); local direction=aim-head.Position; local t=currentTier('Eyes')
 		crosshair.TextColor3=now<hitFlash and palette.gold or locked and palette.green or palette.text
