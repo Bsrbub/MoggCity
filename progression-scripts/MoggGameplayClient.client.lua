@@ -1265,8 +1265,8 @@ local function updateHud()
 		star.Text=string.rep('★ ',state.wanted)..string.rep('☆ ',5-state.wanted)
 		pursuitTitle.Text=(state.arrestProgress or 0)>0 and 'ARREST IN PROGRESS' or state.airContact and 'AIR CONTACT' or state.airActive and state.policePhase=='search' and 'AIR SEARCHING' or state.policePhase=='search' and 'SEARCHING' or state.policePhase=='dispatch' and 'POLICE DISPATCHED' or 'VISUAL CONTACT'
 		pursuitTitle.TextColor3=state.policePhase=='search' and palette.gold or palette.red
-		timer.TextSize=state.policePhase=='pursuit' and 15 or 23
-		timer.Text=(state.arrestProgress or 0)>0 and (math.floor(state.arrestProgress*100)..'%') or state.policePhase=='pursuit' and 'CHASE' or timeText(state.pursuit)
+		timer.TextSize=state.policePhase=='dispatch' and 12 or state.policePhase=='pursuit' and 15 or 23
+		timer.Text=(state.arrestProgress or 0)>0 and (math.floor(state.arrestProgress*100)..'%') or state.policePhase=='pursuit' and 'CHASE' or state.policePhase=='dispatch' and 'EN ROUTE' or timeText(state.policeSearchDeadline and state.policeSearchDeadline-W:GetServerTimeNow() or state.pursuit)
 	end
 	energy.Text='AURA ENERGY  '..math.floor(state.energy+.5)..'/100'; energyFill.Size=UDim2.fromScale(math.clamp(state.energy/100,0,1),1)
 	modalSub.Text='CASH '..formatMoney(state.cash)..'   /   BANK '..formatMoney(state.bank)
@@ -1760,7 +1760,8 @@ Run.RenderStepped:Connect(function(dt)
 			if state.wanted>0 then
 				if (state.arrestProgress or 0)>0 then timer.Text=math.floor(state.arrestProgress*100)..'%'
 				elseif state.policePhase=='pursuit' then timer.Text='CHASE'
-				else timer.Text=timeText(math.max(0,state.pursuit-(now-lastStateAt))) end
+				elseif state.policePhase=='dispatch' then timer.Text='EN ROUTE'
+				else timer.Text=timeText(state.policeSearchDeadline and state.policeSearchDeadline-W:GetServerTimeNow() or math.max(0,state.pursuit-(now-lastStateAt))) end
 			elseif state.mission and state.contract>0 then timer.Text=timeText(state.contract-(now-lastStateAt)) end
 			local dodgeLeft=(localCooldown.Dodge or 0)-now; local shieldLeft=(localCooldown.Shield or 0)-now
 			local counterLeft=(state.counter or 0)-(now-lastStateAt)
