@@ -1259,7 +1259,9 @@ local function updateHud()
 	end
 	for _,pair in ipairs({{'STATUS','status'},{'PSL','psl'},{'APPEAL','appeal'}}) do local x=stats[pair[1]]; local value=state[pair[2]] or 0; x.val.Text=tostring(value)..'/100'; x.fill.Size=UDim2.fromScale(math.clamp(value/100,0,1),1) end
 	auraLabel.Text='AURA +'..state.aura
-	statusText.Text=(state.bountySelf or 0)>0 and ('BOUNTY ON YOU '..formatMoney(state.bountySelf)) or 'Q Mog  •  G Shop  •  H Bounty'
+	local saveStatus=player:GetAttribute('MoggSaveStatus') or 'CONNECTING'
+	statusText.Text=(state.bountySelf or 0)>0 and ('BOUNTY ON YOU '..formatMoney(state.bountySelf)) or ('SAVE: '..saveStatus)
+	statusText.TextColor3=(saveStatus=='SESSION ONLY' or saveStatus:find('FAILED',1,true)) and palette.red or palette.muted
 	pursuit.Visible=state.wanted>0
 	if state.wanted>0 then
 		star.Text=string.rep('★ ',state.wanted)..string.rep('☆ ',5-state.wanted)
@@ -1277,13 +1279,85 @@ end
 local combatFeedback={last={},chain=0,chainAt=0,shake=0}
 combatFeedback.label=label(gui,'',UDim2.new(.5,-115,.64,0),UDim2.fromOffset(230,33),Enum.Font.GothamBlack,palette.gold,Enum.TextXAlignment.Center)
 combatFeedback.label.TextSize=19; combatFeedback.label.TextStrokeTransparency=.25; combatFeedback.label.ZIndex=26; combatFeedback.label.Visible=false
-function combatFeedback.sound(kind)
-	local now=os.clock(); if now-(combatFeedback.last[kind] or -10)<(kind=='laser' and .28 or .14) then return end
+-- Feedback sounds use built-in files; spatial environmental sounds use
+-- Creator Store assets. If an asset cannot load, it does not block gameplay.
+combatFeedback.sounds={
+	laser={'electronicpingshort.wav',.12,1.65},heavy={'action_jump.mp3',.35,.72},hit={'button.wav',.3,.75},ko={'electronicpingshort.wav',.45,.78},guard={'electronicpingshort.wav',.35,1.2},mog={'electronicpingshort.wav',.35,1.05},
+	click={'button.wav',.18,1.4},open={'electronicpingshort.wav',.18,1.35},cash={'electronicpingshort.wav',.35,1.45},success={'electronicpingshort.wav',.4,1.1},fail={'electronicpingshort.wav',.28,.6},alarm={'electronicpingshort.wav',.45,.72},warning={'electronicpingshort.wav',.27,.85},photo={'button.wav',.3,1.8},task={'button.wav',.25,1.12},door={'rbxassetid://9114143099',.23,1.15},crash={'action_jump.mp3',.38,.55},hurt={'button.wav',.35,.55},dodge={'action_jump.mp3',.24,1.35},collect={'electronicpingshort.wav',.25,1.6}
+}
+function combatFeedback.sound(kind,position)
+	local now=os.clock(); if now-(combatFeedback.last[kind] or -10)<(kind=='laser' and .22 or .12) then return end
 	combatFeedback.last[kind]=now
-	local data=({laser={'electronicpingshort.wav',.12,1.65},heavy={'action_jump.mp3',.35,.72},hit={'button.wav',.3,.75},ko={'electronicpingshort.wav',.45,.78},guard={'electronicpingshort.wav',.35,1.2},mog={'electronicpingshort.wav',.35,1.05}})[kind]
-	if not data then return end
-	local sound=Instance.new('Sound'); sound.Name='Combat_'..kind; sound.SoundId='rbxasset://sounds/'..data[1]; sound.Volume=data[2]; sound.PlaybackSpeed=data[3]; sound.Parent=gui
-	sound:Play(); Debris:AddItem(sound,2)
+	local data=combatFeedback.sounds[kind]; if not data then return end
+	local sound=Instance.new('Sound'); sound.Name='Mogg_'..kind
+	sound.SoundId=data[1]:find('rbxassetid://',1,true) and data[1] or 'rbxasset://sounds/'..data[1]
+	sound.Volume=data[2]; sound.PlaybackSpeed=data[3]
+	if typeof(position)=='Vector3' then
+		local anchor=Instance.new('Part'); anchor.Name='MoggSoundAnchor'; anchor.Size=Vector3.new(.1,.1,.1); anchor.Transparency=1; anchor.Anchored=true; anchor.CanCollide=false; anchor.CanTouch=false; anchor.CanQuery=false; anchor.Position=position; anchor.Parent=fxRoot
+		sound.RollOffMinDistance=8; sound.RollOffMaxDistance=85; sound.Parent=anchor; Debris:AddItem(anchor,4)
+	else sound.Parent=gui; Debris:AddItem(sound,4) end
+	sound:Play()
+end
+do
+	local function connectButton(obj)
+		if obj:IsA('GuiButton') then obj.Activated:Connect(function() combatFeedback.sound('click') end) end
+	end
+	for _,obj in ipairs(gui:GetDescendants()) do connectButton(obj) end
+	gui.DescendantAdded:Connect(connectButton)
+	game:GetService('ProximityPromptService').PromptTriggered:Connect(function(_,who)
+		if who==player then combatFeedback.sound('click') end
+	end)
+	local ambient=Instance.new('Sound'); ambient.Name='MoggCityAmbience'; ambient.SoundId='rbxassetid://9112757705'; ambient.Looped=true; ambient.Volume=.13; ambient.Parent=gui; ambient:Play()
+	local tracked={}; local scan=0
+	local function loop(parent,name,id,maxDistance)
+		local snd=Instance.new('Sound'); snd.Name=name; snd.SoundId='rbxassetid://'..id; snd.Looped=true; snd.Volume=0; snd.RollOffMinDistance=10; snd.RollOffMaxDistance=maxDistance; snd.Parent=parent; snd:Play(); return snd
+	end
+	local function clear(m)
+		local item=tracked[m]; if not item then return end
+		for _,snd in pairs(item.sounds) do snd:Destroy() end; tracked[m]=nil
+	end
+	Run.Heartbeat:Connect(function(dt)
+		scan+=dt; if scan<.3 then return end; scan=0
+		if not gui.Parent then for m in pairs(tracked) do clear(m) end; return end
+		local _,_,r=rig(); if not r then return end
+		local candidates={}
+		for _,folderName in ipairs({'MoggTraffic','MoggPoliceAir'}) do
+			local folder=W:FindFirstChild(folderName)
+			if folder then for _,m in ipairs(folder:GetChildren()) do
+				if m:IsA('Model') and m.PrimaryPart then
+					local d=(m.PrimaryPart.Position-r.Position).Magnitude
+					local air=m:GetAttribute('MoggPoliceAir')==true
+					if d<(air and 270 or 110) then candidates[#candidates+1]={m=m,d=d,air=air} end
+				end
+			end end
+		end
+		table.sort(candidates,function(a,b) return a.d<b.d end)
+		local seen={}
+		for i=1,math.min(10,#candidates) do
+			local q=candidates[i]; local m=q.m; local primary=m.PrimaryPart; seen[m]=true
+			local item=tracked[m]
+			if not item then
+				item={sounds={},impact=m:GetAttribute('MoggHardImpact') or 0}; tracked[m]=item
+				if q.air then item.sounds.rotor=loop(primary,'MoggRotor',9113417360,270)
+				else
+					item.sounds.engine=loop(primary,'MoggEngine',6667206505,105)
+					if m:GetAttribute('MoggPoliceTarget') then item.sounds.siren=loop(primary,'MoggSiren',251931527,140) end
+				end
+			end
+			local speed=math.abs(tonumber(m:GetAttribute('MoggDriveSpeed')) or tonumber(m:GetAttribute('Speed')) or 0)
+			if item.sounds.engine then
+				local moving=m:GetAttribute('VehicleMode')~='Parked'
+				item.sounds.engine.Volume=moving and (.08+math.min(speed/65,1)*.18) or 0
+				item.sounds.engine.PlaybackSpeed=.7+math.min(speed/55,1.4)*.85
+			end
+			if item.sounds.siren then item.sounds.siren.Volume=.27 end
+			if item.sounds.rotor then item.sounds.rotor.Volume=.35 end
+			local impact=m:GetAttribute('MoggHardImpact') or 0
+			if impact~=item.impact then item.impact=impact; combatFeedback.sound('crash',primary.Position) end
+		end
+		for m in pairs(tracked) do if not seen[m] then clear(m) end end
+	end)
+	gui.Destroying:Connect(function() for m in pairs(tracked) do clear(m) end end)
 end
 function combatFeedback.show(text,col)
 	combatFeedback.label.Text=text; combatFeedback.label.TextColor3=col; combatFeedback.label.Visible=true; combatFeedback.untilAt=os.clock()+1.15
@@ -1300,11 +1374,18 @@ end)
 gui.Destroying:Connect(function() Run:UnbindFromRenderStep('MoggCombatFeedback') end)
 local function transient(kind,a,b,t,sourceId)
 	if fxCount>=42 or typeof(a)~='Vector3' or typeof(b)~='Vector3' then return end
-	if sourceId==player.UserId then
-		if kind=='Laser' then combatFeedback.sound('laser')
-		elseif kind=='Jaw' or kind=='Smash' or kind=='Charge' or kind=='Stomp' then combatFeedback.sound('heavy')
-		elseif kind=='Dodge' or kind=='Shield' then combatFeedback.sound('guard') end
-	end
+	if kind=='DoorOpen' or kind=='DoorClose' then combatFeedback.sound('door',a); return end
+	local soundKind=kind=='Laser' or kind=='PoliceLaser' or kind=='TurretLaser' and 'laser' or nil
+	if kind=='Laser' or kind=='PoliceLaser' or kind=='TurretLaser' then soundKind='laser'
+	elseif kind=='Jaw' or kind=='Smash' or kind=='Charge' or kind=='Stomp' or kind=='TurretPulse' or kind=='PoliceAreaHit' or kind=='PoliceHit' then soundKind='heavy'
+	elseif kind=='Dodge' then soundKind='dodge'
+	elseif kind=='Shield' or kind=='Brow' or kind=='Whip' then soundKind='guard'
+	elseif kind=='Mog' then soundKind='mog'
+	elseif kind:find('Warn',1,true) or kind:find('Lock',1,true) and kind:sub(1,6)=='Police' then soundKind='warning'
+	elseif kind=='JobPhoto' then soundKind='photo'
+	elseif kind=='JobMiss' then soundKind='fail'
+	elseif kind:sub(1,3)=='Job' then soundKind='task' end
+	if type(soundKind)=='string' then combatFeedback.sound(soundKind,sourceId==player.UserId and nil or a) end
 	if kind=='PoliceAimLock' then
 		local p=fxPart('PoliceAimLock',Color3.fromRGB(255,87,68)); fxCount+=1
 		beam(p,a,b,.30,palette.red); p.Transparency=.14
@@ -1407,6 +1488,13 @@ end
 update.OnClientEvent:Connect(function(kind,a,b,c,d,e)
 	if kind=='State' and type(a)=='table' then
 		if jobUI.restoreCamera and (not a.job or a.job.paused or (state and state.job and (state.job.id~=a.job.id or state.job.index~=a.job.index or (state.job.frozen and not a.job.frozen)))) then jobUI.restoreCamera() end
+		local previous=state
+		if previous then
+			if (a.wanted or 0)>(previous.wanted or 0) then combatFeedback.sound('alarm')
+			elseif (previous.wanted or 0)>0 and (a.wanted or 0)==0 then combatFeedback.sound('success')
+			elseif a.policePhase=='search' and (previous.wanted or 0)>(a.wanted or 0) then combatFeedback.sound('collect') end
+			if a.job and (not previous.job or a.job.id~=previous.job.id or a.job.index~=previous.job.index) then combatFeedback.sound('task') end
+		end
 		state=a; lastStateAt=os.clock(); combatPerks=C.Perks(state)
 		for _,ability in ipairs(C.Abilities) do combatStats[ability.id]=C.AbilityStats(state,ability.id) end
 		for id,remaining in pairs(state.cooldowns or {}) do if type(remaining)=='number' then localCooldown[id]=math.max(localCooldown[id] or 0,lastStateAt+remaining) end end
@@ -1416,20 +1504,31 @@ update.OnClientEvent:Connect(function(kind,a,b,c,d,e)
 	elseif kind=='CombatDefense' and type(a)=='string' then
 		combatFeedback.sound('guard'); combatFeedback.show(a=='DODGE' and 'PERFECT DODGE' or a=='BLOCK' and 'SHIELD BLOCK' or 'COUNTER HIT',a=='COUNTER' and palette.gold or palette.teal)
 	elseif kind=='PoliceDamage' and type(a)=='number' then
+		combatFeedback.sound('hurt')
 		combatFeedback.shake=math.max(combatFeedback.shake,math.min(.036,.008+a*.0005))
 		local flash=new('Frame',{Size=UDim2.fromScale(1,1),BackgroundColor3=palette.red,BackgroundTransparency=.90,BorderSizePixel=0,ZIndex=30,Active=false},gui)
 		local tag=label(flash,'-'..math.ceil(a)..' HP',UDim2.new(.5,-60,.5,70),UDim2.fromOffset(120,30),Enum.Font.GothamBlack,palette.red,Enum.TextXAlignment.Center); tag.TextSize=21; tag.ZIndex=31; tag.TextStrokeTransparency=.35
 		Tween:Create(flash,TweenInfo.new(.3),{BackgroundTransparency=1}):Play(); Tween:Create(tag,TweenInfo.new(.55),{TextTransparency=1,TextStrokeTransparency=1,Position=UDim2.new(.5,-60,.5,45)}):Play(); Debris:AddItem(flash,.6)
 	elseif kind=='Hit' then damageNumber(a,b,c)
-	elseif kind=='Captured' then if jobUI.restoreCamera then jobUI.restoreCamera() end; showCapture(a)
+	elseif kind=='Captured' then combatFeedback.sound('fail'); if jobUI.restoreCamera then jobUI.restoreCamera() end; showCapture(a)
 	elseif kind=='Notice' then
-		if type(a)=='string' and a:sub(1,7)=='MOGGED!' then combatFeedback.sound('mog'); combatFeedback.show(a,palette.gold) end
+		if type(a)=='string' then
+			local text=a:upper()
+			if a:sub(1,7)=='MOGGED!' then combatFeedback.sound('mog'); combatFeedback.show(a,palette.gold)
+			elseif text:find('FAILED',1,true) or text:find('NOT ENOUGH',1,true) or text:find('OUTMOGGED',1,true) or text:find('CANCELLED',1,true) then combatFeedback.sound('fail')
+			elseif text:find('RADIO CALL',1,true) or text:find('SECURITY CALLING',1,true) or text:find('VISUAL CONTACT',1,true) or text:find('AIR SUPPORT',1,true) then combatFeedback.sound('alarm')
+			elseif text:find('COMPLETE!',1,true) or text:find('ALARM PREVENTED',1,true) then combatFeedback.sound('success')
+			elseif text:find('PURCHASED',1,true) or text:find('SOLD',1,true) or text:find('+$',1,true) or text:find('UNLOCKED',1,true) then combatFeedback.sound('cash')
+			elseif text:find('COLLECTED',1,true) or text:find('SECURITY DISABLED',1,true) then combatFeedback.sound('collect')
+			else combatFeedback.sound('open') end
+		end
 		notify(a)
-	elseif kind=='Shop' and type(a)=='string' then openMenu(a)
+	elseif kind=='Shop' and type(a)=='string' then combatFeedback.sound('open'); openMenu(a)
 	elseif kind=='FX' then
 		if a=='Laser' and e==player.UserId then combatFeedback.sound('laser') end
 		if not (a=='Laser' and e==player.UserId and holding=='Laser' and predicted[1].Transparency<1) then transient(a,b,c,d,e) end
 	elseif kind=='Car' and typeof(a)=='Vector3' then
+		combatFeedback.sound('collect')
 		local marker=new('Part',{Name='GarageMarker',Size=Vector3.new(.1,.1,.1),Position=a+Vector3.new(0,4,0),Transparency=1,Anchored=true,CanCollide=false,CanTouch=false,CanQuery=false},fxRoot)
 		local billboard=new('BillboardGui',{Size=UDim2.fromOffset(140,32),AlwaysOnTop=true,MaxDistance=160},marker)
 		local text=label(billboard,'▼ YOUR CAR',UDim2.new(),UDim2.fromScale(1,1),Enum.Font.GothamBold,palette.gold,Enum.TextXAlignment.Center); text.TextStrokeTransparency=.25
