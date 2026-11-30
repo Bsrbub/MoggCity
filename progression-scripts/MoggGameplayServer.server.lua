@@ -475,9 +475,15 @@ local function fallbackEquip(s,slot)
 	s.d.equipped[slot]=best
 end
 local function cleanData(raw)
-	local d=C.Starter(); d.tutorialDone=false; if type(raw)~='table' then return d end
+	local d=C.Starter(); d.tutorialDone=false; d.startCashFixApplied=true
+	if type(raw)~='table' then return d end
 	d.tutorialDone=raw.tutorialDone==true
 	if finite(raw.cash) then d.cash=bounded(raw.cash) end
+	-- One-time correction for the exact legacy test starting balance.
+	-- Keep other balances, bank funds, equipment, garage and progression intact.
+	if raw.startCashFixApplied~=true and raw.cash==5000000 then
+		d.cash=C.StartCash
+	end
 	d.bank=bounded(raw.bank); d.wins=bounded(raw.wins); d.raceBest=raw.raceBestVersion==2 and math.min(60000,bounded(raw.raceBest)) or 0; d.raceBestVersion=2
 	d.mission=raw.mission==true; d.pendingPursuit=raw.pendingPursuit==true; d.protectionExpires=0
 	if type(raw.owned)=='table' then for id,v in pairs(raw.owned) do if v==true and C.Items[id] then d.owned[id]=true end end end

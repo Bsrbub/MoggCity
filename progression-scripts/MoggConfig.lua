@@ -2,7 +2,7 @@
 -- All game values are also evaluated by the server, never trusted from a client.
 local C = {}
 C.Version = '2.5'
-C.StartCash = 5000000 -- matches current published project setting
+C.StartCash = 500 -- production starting cash
 C.PursuitSeconds = 120
 C.ProtectionSeconds = 0
 C.Thresholds = {20, 30, 40, 50, 60}
